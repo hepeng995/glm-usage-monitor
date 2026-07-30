@@ -25,6 +25,7 @@ import type { ConfigManager } from '../config/configManager';
 import type { UsageService } from '../services/usageService';
 import type { KeyManager } from '../services/keyManager';
 import type { HistoryStore } from '../storage/historyStore';
+import type { Exporter } from '../services/exporter';
 import type { UsageData } from '../api/types';
 import { buildHtml } from './htmlTemplateBuilder';
 
@@ -37,7 +38,8 @@ export type WebviewMessage =
     | { command: 'removeKey'; name: string }
     | { command: 'queryKey'; name: string }
     | { command: 'setActive'; name: string }
-    | { command: 'requestKeyList' };
+    | { command: 'requestKeyList' }
+    | { command: 'exportRequest' };
 
 /**
  * Extension → Webview 消息（postMessage 回前端的载荷）。
@@ -55,6 +57,8 @@ interface SafeKeyItem {
     name: string;
     maskedKey: string;
     isActive: boolean;
+    /** 分组标签（T14 传给前端分组渲染；老配置无 group → undefined，前端归"默认"） */
+    group?: string;
 }
 
 /** WebviewManager 构造依赖（全注入，便于测试） */
@@ -64,6 +68,8 @@ export interface WebviewManagerDeps {
     keyManager: KeyManager;
     /** HistoryStore 实例（保留注入位，当前 Webview 层未直接使用，预留给 T16 多 Key 汇总） */
     historyStore: HistoryStore;
+    /** 数据导出服务（T13，CSV/JSON 导出） */
+    exporter: Exporter;
 }
 
 export class WebviewManager {
@@ -139,6 +145,10 @@ export class WebviewManager {
                 // 前端加载完成后主动请求一次 Key 列表（替代服务端预渲染，单一渲染路径）
                 this.sendKeyList();
                 break;
+            case 'exportRequest':
+                // 用户点击"导出数据"按钮 → 委托 Exporter.exportAll
+                await this.handleExport();
+                break;
         }
     }
 
@@ -164,6 +174,22 @@ export class WebviewManager {
         await this.deps.keyManager.setActive(name);
         this.sendKeyList();
         vscode.commands.executeCommand('zhipu.refreshUsage');
+    }
+
+    /**
+     * 导出数据：委托 Exporter.exportAll。
+     * - 成功 → toast 显示路径
+     * - 用户取消 → 静默（error 为 undefined）
+     * - 失败 → toast 错误信息
+     */
+    private async handleExport(): Promise<void> {
+        const result = await this.deps.exporter.exportAll();
+        if (result.ok) {
+            this.post({ command: 'toast', type: 'success', text: `已导出到 ${result.path}` });
+        } else if (result.error) {
+            // 用户取消时 error 为 undefined，不弹错误 toast（静默）
+            this.post({ command: 'toast', type: 'error', text: result.error });
+        }
     }
 
     /**
@@ -206,15 +232,18 @@ export class WebviewManager {
     /**
      * 增量推送 Key 列表（安全不变量 #1：明文 Key 永不进 Webview）。
      *
-     * KeyManager.listKeys 已返回 maskedKey，本方法只做结构窄化
-     * （剥离 group 字段，前端不消费），确保前端只拿到 {name, maskedKey, isActive}。
+     * KeyManager.listKeys 已返回 maskedKey，本方法只做结构窄化：
+     *   - 保留 {name, maskedKey, isActive}
+     *   - 保留 group（T14：前端按 group 分组渲染，无 group 归"默认"）
+     * 明文 key 永不出现在载荷中。
      */
     private sendKeyList(): void {
         const activeName = this.deps.configManager.getActiveKeyName();
         const keys = this.deps.keyManager.listKeys(activeName).map<SafeKeyItem>(k => ({
             name: k.name,
             maskedKey: k.maskedKey,
-            isActive: k.isActive
+            isActive: k.isActive,
+            group: k.group
         }));
         this.post({ command: 'updateKeyList', keys });
     }

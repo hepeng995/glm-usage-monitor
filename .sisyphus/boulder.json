@@ -8,7 +8,7 @@
       "plan_name": "optimize-and-beautify",
       "status": "active",
       "started_at": "2026-07-30T16:20:19.115Z",
-      "updated_at": "2026-07-30T16:57:05.910Z",
+      "updated_at": "2026-07-30T20:58:44.142Z",
       "session_ids": [
         "ses_04c555e49ffeSjXrfx48VNE10b"
       ],
@@ -81,6 +81,19 @@
           "status": "completed",
           "ended_at": "2026-07-30T16:57:05.910Z",
           "elapsed_ms": 68518
+        },
+        "todo:13": {
+          "task_key": "todo:13",
+          "task_label": "13",
+          "task_title": "**数据导出 — CSV（带 BOM）+ JSON + showSaveDialog**",
+          "session_id": "ses_04b3273e9ffe8LNZ8LZVh5piPR",
+          "agent": "Sisyphus-Junior",
+          "category": "unspecified-high",
+          "updated_at": "2026-07-30T20:58:44.142Z",
+          "started_at": "2026-07-30T20:57:51.703Z",
+          "status": "completed",
+          "ended_at": "2026-07-30T20:58:44.142Z",
+          "elapsed_ms": 52439
         }
       }
     }
@@ -88,7 +101,7 @@
   "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
   "started_at": "2026-07-30T16:20:19.115Z",
   "status": "active",
-  "updated_at": "2026-07-30T16:57:05.910Z",
+  "updated_at": "2026-07-30T20:58:44.142Z",
   "session_ids": [
     "ses_04c555e49ffeSjXrfx48VNE10b"
   ],
@@ -161,6 +174,19 @@
       "status": "completed",
       "ended_at": "2026-07-30T16:57:05.910Z",
       "elapsed_ms": 68518
+    },
+    "todo:13": {
+      "task_key": "todo:13",
+      "task_label": "13",
+      "task_title": "**数据导出 — CSV（带 BOM）+ JSON + showSaveDialog**",
+      "session_id": "ses_04b3273e9ffe8LNZ8LZVh5piPR",
+      "agent": "Sisyphus-Junior",
+      "category": "unspecified-high",
+      "updated_at": "2026-07-30T20:58:44.142Z",
+      "started_at": "2026-07-30T20:57:51.703Z",
+      "status": "completed",
+      "ended_at": "2026-07-30T20:58:44.142Z",
+      "elapsed_ms": 52439
     }
   },
   "agent": "atlas"

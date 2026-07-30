@@ -1235,7 +1235,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 13. **数据导出 — CSV（带 BOM）+ JSON + showSaveDialog**
+- [x] 13. **数据导出 — CSV（带 BOM）+ JSON + showSaveDialog**
 
   **What to do**:
   - 创建 `src/services/exporter.ts`：
@@ -1319,7 +1319,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 14. **Key 分组/标签 — group 字段 UI + 过滤/折叠**
+- [x] 14. **Key 分组/标签 — group 字段 UI + 过滤/折叠**
 
   **What to do**:
   - 数据模型已在 T6 扩展（`ApiKeyItem.group?: string`）。本任务实现 UI 与管理：

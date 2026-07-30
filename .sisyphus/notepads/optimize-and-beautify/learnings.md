@@ -148,3 +148,29 @@ sanitize/常量/ctor校验/append+逐点read/降采样(2桶)/getAllKeys/read-mis
 - **WebviewMessage 联合类型**：5 变体（addKey{name,key}/removeKey{name}/queryKey{name}/setActive{name}/requestKeyList）。前端 postMessage 载荷与之对应（addKey 仍发明文 key，首次绑定必需；其余只传 name）。
 - ⚠️ **T16 注意**：WebviewManagerDeps 已预留 historyStore 注入位，多 Key 汇总查询可直接用 historyStore.read(name, range)。
 - ⚠️ **T17 注意**：Chart.js 注入位置是 htmlTemplateBuilder.ts 的 buildScript()，在 <script> 顶部内联 chart.umd.min.js 内容（decisions.md 第28-32行）。
+
+## T13+T14 执行记录（数据导出 CSV/JSON + Key 分组）— 2026-07-31
+- 新增 src/services/exporter.ts（~175 行）：Exporter 类 + ExporterDeps/ExportResult 接口。
+  - exportAll 流程：getApiKeys → showSaveDialog（CSV/JSON filters）→ fetchMulti（走 UsageService 30s 缓存，30s 内不重复请求）→ 按扩展名分支 buildCsv/buildJson → vscode.workspace.fs.writeFile（不用 node fs）
+  - CSV 安全：UTF-8 BOM（\uFEFF）防 Excel 中文乱码 + csvEscape（RFC 4180 简化版：含逗号/引号/换行 → 双引号包裹，内部双引号变 ""）
+  - JSON 结构：{ exportTime, keys:[{name,group,isActive,maskedKey,usage}] }，缩进 2 空格
+  - 绝不导出明文 key，只用 maskedKey（kl.maskedKey ?? '********'）
+  - 用户取消 SaveDialog 时 ExportResult.error=undefined（ok=false），handleExport 静默不弹 toast
+- htmlTemplateBuilder.ts 改动：
+  - buildStyles 加 .btn-secondary + .card-actions + .key-group/.group-header/.group-body/.collapsed 样式
+  - buildBody 在 .glass-card 内 input-group 后加 .card-actions 含 btnExport（data-action 不需要，因不在 keyList 委托范围）
+  - buildScript：btnExport 用 addEventListener 注册 click（与 btnAdd 一致模式，非内联 onclick）
+  - buildScript：#keyList 事件委托加 toggleGroup 分支（前端自处理折叠 toggle .collapsed class，不发消息），必须放在 key-row closest 检查之前（因 group-header 不在 key-row 内）
+  - renderKeyList 重写：单 Key（keys.length===1）直接渲染 key-row 无分组标题；多 Key 按 group 分组（无 group 归"默认"），每组渲染 group-header 可点击折叠
+  - 抽取 renderKeyRow(k) 辅助函数（renderKeyList 单 Key 分支 + 多 Key 组内循环共用，消除重复）
+- webviewManager.ts 改动：
+  - WebviewMessage 加 exportRequest 变体
+  - SafeKeyItem 加 group?: string（前端分组渲染用）
+  - WebviewManagerDeps 加 exporter: Exporter
+  - handleMessage 加 case 'exportRequest' → handleExport
+  - 新增 handleExport：成功 toast 路径；取消（error===undefined）静默；失败 toast 错误信息
+  - sendKeyList 改为传 group（map 时保留 k.group，前端按 group 分组）
+- extension.ts 接线：import Exporter；实例化 new Exporter({ configManager, usageService, keyManager })；注入 WebviewManager deps
+- 验证：tsc --noEmit / compile / eslint 三项均 exit 0；LSP clean；grep 确认 0 个 onclick=、0 个 script src=（安全不变量全保留）
+- 注意：toggleGroup 折叠是前端自处理（CSS .collapsed → max-height:0 + rotate toggle 图标），MVP 不持久化折叠状态，刷新后重置为展开
+- 注意：setGroup 消息变体未加入 WebviewMessage（MVP 未提供前端 UI 改 group，仅 listKeys 读取已有 group；T14 后续如需编辑 UI 可补 setGroup case → handleSetGroup）

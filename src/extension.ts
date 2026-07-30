@@ -27,6 +27,7 @@ import { WebviewManager } from './ui/webviewManager';
 import { ConfigManager } from './config/configManager';
 import { UsageService } from './services/usageService';
 import { KeyManager } from './services/keyManager';
+import { Exporter } from './services/exporter';
 import { AlertManager } from './services/alertManager';
 import { HistoryStore } from './storage/historyStore';
 import { PLAN_COMMON, formatPlanName } from './api/plans';
@@ -145,13 +146,15 @@ export function activate(context: vscode.ExtensionContext): void {
         historyStore,
         cacheInvalidator: (key?: string) => usageService.invalidate(key)
     });
+    const exporter = new Exporter({ configManager, usageService, keyManager });
     statusBar = new StatusBarManager();
     alertManager = new AlertManager({ configManager, globalState: context.globalState });
     webviewManager = new WebviewManager({
         configManager,
         usageService,
         keyManager,
-        historyStore
+        historyStore,
+        exporter
     });
 
     // 历史降采样清理：fire-and-forget（失败仅 console.warn，不阻断激活）

@@ -141,6 +141,30 @@ function buildStyles(): string {
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 15px rgba(var(--vscode-focusBorder), 0.25); }
         .btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-2px); box-shadow: 0 6px 20px rgba(var(--vscode-focusBorder), 0.35); }
+        .btn-secondary { background: rgba(255, 255, 255, 0.05); color: var(--fg); border: 1px solid var(--glass-border); }
+        .btn-secondary:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); transform: translateY(-1px); }
+
+        /* 卡片操作行（导出按钮等） */
+        .card-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
+
+        /* Key 分组（多 Key 时按 group 字段折叠） */
+        .key-group { margin-bottom: 16px; }
+        .group-header {
+            display: flex; align-items: center; gap: 8px;
+            padding: 10px 16px; margin-bottom: 12px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--glass-border);
+            border-radius: 10px;
+            cursor: pointer; user-select: none;
+            transition: background 0.2s ease;
+        }
+        .group-header:hover { background: rgba(255, 255, 255, 0.08); }
+        .group-toggle { font-size: 12px; display: inline-block; transition: transform 0.2s ease; }
+        .group-name { font-weight: 700; font-size: 14px; }
+        .group-count { opacity: 0.5; font-size: 12px; }
+        .group-body { overflow: hidden; transition: max-height 0.3s ease; }
+        .key-group.collapsed .group-toggle { transform: rotate(-90deg); }
+        .key-group.collapsed .group-body { max-height: 0; }
 
         /* Key 列表行 */
         .key-row {
@@ -258,6 +282,9 @@ function buildBody(): string {
                 <input id="iKey" placeholder="API Key (id.secret)" type="password" autocomplete="off" />
                 <button class="btn btn-primary" id="btnAdd">✚ 绑定</button>
             </div>
+            <div class="card-actions">
+                <button class="btn btn-secondary" id="btnExport">📥 导出数据</button>
+            </div>
         </div>
         <div id="keyList">
             <div class="empty-state">加载中...</div>
@@ -292,6 +319,9 @@ function buildScript(): string {
 
         // ===== 安全：事件委托代替内联 onclick =====
         document.getElementById('btnAdd').addEventListener('click', addKey);
+        document.getElementById('btnExport').addEventListener('click', function() {
+            vscode.postMessage({ command: 'exportRequest' });
+        });
         document.getElementById('iKey').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') addKey();
         });
@@ -299,15 +329,23 @@ function buildScript(): string {
             if (e.key === 'Enter') document.getElementById('iKey').focus();
         });
 
-        // 事件委托：所有 key-row 按钮操作
+        // 事件委托：所有 keyList 内的操作（含 key-row 按钮 + 分组折叠）
         document.getElementById('keyList').addEventListener('click', function(e) {
             const btn = e.target.closest('[data-action]');
             if (!btn) return;
+            const action = btn.dataset.action;
+
+            // 分组折叠：前端自处理，不发消息（MVP 不持久化折叠状态）
+            if (action === 'toggleGroup') {
+                const group = btn.closest('.key-group');
+                if (group) group.classList.toggle('collapsed');
+                return;
+            }
+
             const row = btn.closest('.key-row');
             if (!row) return;
             // 安全：用 dataset.name 取值(浏览器自动反转义)，只传 name 不传 key
             const name = row.dataset.name;
-            const action = btn.dataset.action;
             if (action === 'queryKey') {
                 btn.disabled = true;
                 btn.textContent = '⏳ 查询中...';
@@ -371,6 +409,9 @@ function buildScript(): string {
         }
 
         // ===== 增量更新 Key 列表（不丢失查询结果） =====
+        // 渲染规则：
+        //   - 单 Key：不显示分组标题，直接渲染 key-row（无分组开销）
+        //   - 多 Key：按 group 分组（无 group 归"默认"），每组渲染可折叠 group-header
         function renderKeyList(keys) {
             var container = document.getElementById('keyList');
             if (!keys || keys.length === 0) {
@@ -384,20 +425,32 @@ function buildScript(): string {
                     savedResults[el.dataset.owner] = el.innerHTML;
                 }
             });
+
             var html = '';
-            keys.forEach(function(k) {
-                var name = esc(k.name);
-                html += '<div class="key-row ' + (k.isActive ? 'active' : '') + '" data-name="' + name + '">';
-                html += '<div class="key-left"><span class="key-name">' + name + '</span>';
-                if (k.isActive) html += '<span class="badge">当前</span>';
-                html += '<span class="key-mask">' + esc(k.maskedKey) + '</span></div>';
-                html += '<div class="key-btns">';
-                if (!k.isActive) html += '<button class="btn btn-sm" data-action="setActive">设为当前</button>';
-                html += '<button class="btn btn-query" data-action="queryKey">🔍 查询</button>';
-                html += '<button class="btn btn-del" data-action="removeKey">✕</button>';
-                html += '</div></div>';
-                html += '<div class="result-area" data-owner="' + name + '"></div>';
-            });
+            if (keys.length === 1) {
+                // 单 Key：直接渲染，无分组标题（减少 UI 噪音）
+                html += renderKeyRow(keys[0]);
+            } else {
+                // 多 Key：按 group 分组（无 group 归"默认"）
+                var groups = {};
+                keys.forEach(function(k) {
+                    var g = k.group || '默认';
+                    if (!groups[g]) groups[g] = [];
+                    groups[g].push(k);
+                });
+                Object.keys(groups).forEach(function(groupName) {
+                    var gEsc = esc(groupName);
+                    html += '<div class="key-group" data-group="' + gEsc + '">';
+                    html += '<div class="group-header" data-action="toggleGroup" data-group="' + gEsc + '">';
+                    html += '<span class="group-toggle">▼</span>';
+                    html += '<span class="group-name">' + gEsc + '</span>';
+                    html += '<span class="group-count">(' + groups[groupName].length + ')</span>';
+                    html += '</div><div class="group-body">';
+                    groups[groupName].forEach(function(k) { html += renderKeyRow(k); });
+                    html += '</div></div>';
+                });
+            }
+
             container.innerHTML = html;
             // 恢复查询结果(纯 dataset.owner 遍历匹配，杜绝选择器字符串拼接)
             var areas = container.querySelectorAll('.result-area');
@@ -413,6 +466,22 @@ function buildScript(): string {
             container.querySelectorAll('.key-row').forEach(function(row, idx) {
                 row.style.animationDelay = (0.1 + idx * 0.08) + 's';
             });
+        }
+
+        // 渲染单个 key-row（含按钮 + 紧邻的 result-area 容器）
+        function renderKeyRow(k) {
+            var name = esc(k.name);
+            var html = '<div class="key-row ' + (k.isActive ? 'active' : '') + '" data-name="' + name + '">';
+            html += '<div class="key-left"><span class="key-name">' + name + '</span>';
+            if (k.isActive) html += '<span class="badge">当前</span>';
+            html += '<span class="key-mask">' + esc(k.maskedKey) + '</span></div>';
+            html += '<div class="key-btns">';
+            if (!k.isActive) html += '<button class="btn btn-sm" data-action="setActive">设为当前</button>';
+            html += '<button class="btn btn-query" data-action="queryKey">🔍 查询</button>';
+            html += '<button class="btn btn-del" data-action="removeKey">✕</button>';
+            html += '</div></div>';
+            html += '<div class="result-area" data-owner="' + name + '"></div>';
+            return html;
         }
 
         function buildDashboard(d) {
