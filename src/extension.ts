@@ -27,6 +27,7 @@ import { WebviewManager } from './ui/webviewManager';
 import { ConfigManager } from './config/configManager';
 import { UsageService } from './services/usageService';
 import { KeyManager } from './services/keyManager';
+import { AlertManager } from './services/alertManager';
 import { HistoryStore } from './storage/historyStore';
 import { PLAN_COMMON, formatPlanName } from './api/plans';
 
@@ -35,6 +36,7 @@ let statusBar: StatusBarManager;
 let webviewManager: WebviewManager;
 let configManager: ConfigManager;
 let usageService: UsageService;
+let alertManager: AlertManager;
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
 /**
@@ -69,6 +71,8 @@ async function refreshUsage(): Promise<void> {
     const data = await usageService.fetchAndRecord(active.name, active.key, 'refresh');
     if (data) {
         statusBar.update(data, active.name);
+        // 阈值告警检查（fire-and-forget，不阻塞状态栏；冷却+弹窗由 AlertManager 管理）
+        void alertManager.checkAndAlert(active.name, data);
     } else {
         // UsageService 吞错返回 null（详细错误已 console.warn 记录）
         statusBar.showError('查询失败');
@@ -142,6 +146,7 @@ export function activate(context: vscode.ExtensionContext): void {
         cacheInvalidator: (key?: string) => usageService.invalidate(key)
     });
     statusBar = new StatusBarManager();
+    alertManager = new AlertManager({ configManager, globalState: context.globalState });
     webviewManager = new WebviewManager({
         configManager,
         usageService,

@@ -1152,7 +1152,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 12. **阈值告警功能 — statusbar 强化 + 可选弹窗（带冷却）**
+- [x] 12. **阈值告警功能 — statusbar 强化 + 可选弹窗（带冷却）**
 
   **What to do**:
   - 创建 `src/services/alertManager.ts`：
