@@ -1,0 +1,14 @@
+.vscode/**
+.vscode-test/**
+src/**
+.gitignore
+tsconfig.json
+**/*.map
+node_modules/**
+*.vsix
+combined-statusline.ps1
+*.bak
+.spec-workflow/**
+CLAUDE.md
+AGENTS.md
+preview.png

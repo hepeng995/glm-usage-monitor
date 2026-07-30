@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "active_work_id": "optimize-and-beautify-171b8fd9",
+  "works": {
+    "optimize-and-beautify-171b8fd9": {
+      "work_id": "optimize-and-beautify-171b8fd9",
+      "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
+      "plan_name": "optimize-and-beautify",
+      "status": "active",
+      "started_at": "2026-07-30T16:20:19.115Z",
+      "updated_at": "2026-07-30T16:20:19.115Z",
+      "session_ids": [
+        "ses_04c555e49ffeSjXrfx48VNE10b"
+      ],
+      "session_origins": {
+        "ses_04c555e49ffeSjXrfx48VNE10b": "direct"
+      },
+      "agent": "atlas",
+      "task_sessions": {}
+    }
+  },
+  "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
+  "started_at": "2026-07-30T16:20:19.115Z",
+  "status": "active",
+  "updated_at": "2026-07-30T16:20:19.115Z",
+  "session_ids": [
+    "ses_04c555e49ffeSjXrfx48VNE10b"
+  ],
+  "session_origins": {
+    "ses_04c555e49ffeSjXrfx48VNE10b": "direct"
+  },
+  "plan_name": "optimize-and-beautify",
+  "task_sessions": {},
+  "agent": "atlas"
+}
