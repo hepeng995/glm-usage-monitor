@@ -79,6 +79,35 @@
           "maximum": 60,
           "description": "自动刷新间隔（分钟）",
           "order": 3
+        },
+        "zhipu.alertThresholds": {
+          "type": "object",
+          "default": {
+            "warning": 60,
+            "error": 85
+          },
+          "description": "用量告警百分比阈值（statusBar 变色依据，可被告警通知复用）",
+          "properties": {
+            "warning": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "黄色告警百分比阈值"
+            },
+            "error": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "红色告警百分比阈值"
+            }
+          },
+          "order": 4
+        },
+        "zhipu.alertNotify": {
+          "type": "boolean",
+          "default": false,
+          "description": "达到阈值时是否弹出通知（默认仅状态栏变色）",
+          "order": 5
         }
       }
     }

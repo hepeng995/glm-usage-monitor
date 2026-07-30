@@ -119,6 +119,8 @@ export interface UsageData {
 export interface ApiKeyItem {
     name: string;
     key: string;
+    /** 可选分组标签（T14 Key 分组功能用），向后兼容老配置（缺省即无分组） */
+    group?: string;
 }
 
 /**
