@@ -58,7 +58,10 @@
                 "description": "API Key 值"
               }
             },
-            "required": ["name", "key"]
+            "required": [
+              "name",
+              "key"
+            ]
           },
           "description": "智谱AI API Key列表（每项含 name 和 key 字段）",
           "order": 1
@@ -89,6 +92,9 @@
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^8.65.0",
+    "@typescript-eslint/parser": "^8.65.0",
+    "eslint": "^8.57.1",
     "typescript": "^5.3.3"
   }
 }
