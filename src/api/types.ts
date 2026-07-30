@@ -4,15 +4,25 @@
 
 /** 配额限制项 */
 export interface QuotaLimitItem {
-    type: string;        // 'TOKENS_LIMIT' | 'TIME_LIMIT'
-    percentage: number;  // 使用百分比 0-100
-    unit?: number;       // 时间单位（小时）
+    /** 限额类型：TOKENS_LIMIT=Token 配额（5h 滚动窗口或周限额），TIME_LIMIT=MCP 月度配额 */
+    type: 'TOKENS_LIMIT' | 'TIME_LIMIT';
+    /** 使用百分比 0-100 */
+    percentage: number;
+    /** 已知值：3=小时, 6=周。其他未知值按默认（5h 窗口）处理 */
+    unit?: number;
     number?: number;     // 数量
     currentValue?: number;
     total?: number;
     usage?: number;
     nextResetTime?: number; // Unix时间戳（毫秒）
     usageDetails?: Array<{ modelCode: string; usage: number }>;
+}
+
+/** 单个模型的 24h 使用量条目（ModelUsageResponse 与 UsageData 共用） */
+export interface ModelUsageEntry {
+    modelCode: string;
+    callCount: number;
+    tokensUsage: number;
 }
 
 /** 配额限制响应 */
@@ -30,11 +40,7 @@ export interface ModelUsageResponse {
             totalModelCallCount?: number;
             totalTokensUsage?: number;
         };
-        modelUsageList?: Array<{
-            modelCode: string;
-            callCount: number;
-            tokensUsage: number;
-        }>;
+        modelUsageList?: ModelUsageEntry[];
     };
 }
 
@@ -44,6 +50,10 @@ export interface ToolUsageResponse {
         totalUsage?: {
             totalNetworkSearchCount?: number;
             totalWebReadMcpCount?: number;
+            /**
+             * @deprecated client.ts 当前未读取此字段。
+             * 保留以维持 API 响应兼容性，后续如确认无用可移除。
+             */
             totalZreadMcpCount?: number;
         };
     };
@@ -90,11 +100,7 @@ export interface UsageData {
     /** 24h Token使用量 */
     modelTokensUsage?: number;
     /** 各模型使用详情 */
-    modelUsageList?: Array<{
-        modelCode: string;
-        callCount: number;
-        tokensUsage: number;
-    }>;
+    modelUsageList?: ModelUsageEntry[];
     /** 网络搜索次数 */
     networkSearchCount?: number;
     /** Web读取次数 */
@@ -113,4 +119,26 @@ export interface UsageData {
 export interface ApiKeyItem {
     name: string;
     key: string;
+}
+
+/**
+ * 历史用量快照（时序存储的最小单元）
+ *
+ * 由 UsageService（T8）在采样时从 UsageData 抽取百分比 + 总量字段构造，
+ * 仅保留绘制趋势/预测所需的核心数值，不存全部 UsageData（控容量）。
+ * 存储于 globalStorageUri/history/{key}.jsonl，参见 src/storage/historyStore.ts。
+ */
+export interface UsageSnapshot {
+    /** 采样时间戳（Unix 毫秒） */
+    ts: number;
+    /** 5 小时滚动窗口配额百分比（0-100） */
+    pct5h: number;
+    /** 周限额百分比（新套餐独有；老套餐省略） */
+    pctWeekly?: number;
+    /** MCP 月度配额百分比（无 MCP 数据时省略） */
+    pctMcp?: number;
+    /** 5 小时窗口 Token 已用量 */
+    used5h: number;
+    /** 5 小时窗口 Token 总限额 */
+    total5h: number;
 }

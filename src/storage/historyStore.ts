@@ -1,0 +1,273 @@
+/**
+ * 历史用量存储层（架构决策固化）
+ *
+ * 决策1 - 为何用 globalStorageUri 文件而非 globalState：
+ *   globalState 设计用于小配置（几 KB），高频写时间序列会导致全量序列化卡顿；
+ *   5Key×7天≈1万条快照约 10-20MB 逼容量上限。文件 JSONL 适合时序追加。
+ *
+ * 决策2 - 多 Key 混合采样策略：
+ *   激活 Key 复用定时刷新采样；非激活 Key 在 Webview 主动查询时记录。
+ *   不轮询全部（触发智谱 429）。采样调用由 UsageService(T8) 负责，本层只存。
+ *
+ * 决策3 - 降采样保留策略：
+ *   最近 24h 保留逐点精度；更早的按小时桶聚合（每桶取最后一个点）；保留 7 天。
+ *   平衡容量与趋势可用性。
+ */
+
+import * as path from 'path';
+import * as fs from 'fs/promises';
+import type { UsageSnapshot } from '../api/types';
+
+/** 单文件最大点数，超过触发强制裁剪（防容量爆炸） */
+export const MAX_POINTS_PER_FILE = 5000;
+/** 最近逐点保留窗口（小时） */
+export const RETENTION_RECENT_HOURS = 24;
+/** 历史保留总天数 */
+export const RETENTION_DAYS = 7;
+
+const HISTORY_SUBDIR = 'history';
+const MS_PER_HOUR = 3600 * 1000;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
+const RETENTION_MS = RETENTION_DAYS * MS_PER_DAY;
+const RECENT_WINDOW_MS = RETENTION_RECENT_HOURS * MS_PER_HOUR;
+
+/**
+ * 可注入的 fs 接口。默认实现为 Node 原生 fs/promises；
+ * 测试时可注入内存 mock，无需真实磁盘（也无需 vscode 运行时）。
+ */
+export interface FsImpl {
+    mkdir(p: string, options: { recursive: true }): Promise<string | undefined>;
+    readdir(p: string): Promise<string[]>;
+    readFile(p: string, encoding: 'utf8'): Promise<string>;
+    appendFile(p: string, data: string, encoding: 'utf8'): Promise<void>;
+    writeFile(p: string, data: string, encoding: 'utf8'): Promise<void>;
+    unlink(p: string): Promise<void>;
+}
+
+/** 默认 fs 实现：Node 原生 fs/promises */
+const defaultFs: FsImpl = {
+    mkdir: (p, opts) => fs.mkdir(p, opts),
+    readdir: (p) => fs.readdir(p),
+    readFile: (p, enc) => fs.readFile(p, enc),
+    appendFile: (p, data, enc) => fs.appendFile(p, data, enc),
+    writeFile: (p, data, enc) => fs.writeFile(p, data, enc),
+    unlink: (p) => fs.unlink(p),
+};
+
+/**
+ * 移除文件名非法字符（/ \ : * ? " < > |），用下划线替换。
+ * 防 Key 名造成路径穿越或非法文件名。
+ * 注意：映射有损（多个非法字符合并为 _），无法反推原名——
+ * 因此 getAllKeysWithHistory 返回 sanitized 后的标识，调用方需自行维护映射。
+ */
+export function sanitizeKey(key: string): string {
+    return key.replace(/[/\\:*?"<>|]/g, '_');
+}
+
+export interface HistoryStoreOptions {
+    /** 存储根目录（扩展侧传 context.globalStorageUri.fsPath） */
+    baseDir: string;
+    /** 可选：注入 fs 实现（测试用 mock）；默认 Node 原生 fs/promises */
+    fsImpl?: FsImpl;
+}
+
+/**
+ * 历史用量存储。按 Key 分文件（{baseDir}/history/{sanitize(key)}.jsonl），
+ * 每行一条 JSON 快照。提供追加、范围读取（自动降采样）、清理、删除、枚举能力。
+ *
+ * 本层只负责存储与降采样，不发起任何 API 请求（采样由 UsageService/T8 调度）。
+ */
+export class HistoryStore {
+    private readonly baseDir: string;
+    private readonly fsImpl: FsImpl;
+    private readonly historyDir: string;
+    /** 单 Key append 串行化队列：Map<key, Promise>，防并发写与未来 read-modify-write 冲突 */
+    private readonly appendChains = new Map<string, Promise<void>>();
+    private dirEnsured = false;
+
+    constructor(opts: HistoryStoreOptions) {
+        if (!opts || !opts.baseDir) {
+            throw new Error('HistoryStore: baseDir is required');
+        }
+        this.baseDir = opts.baseDir;
+        this.fsImpl = opts.fsImpl ?? defaultFs;
+        this.historyDir = path.join(this.baseDir, HISTORY_SUBDIR);
+    }
+
+    /** 幂等确保 history 目录存在 */
+    private async ensureHistoryDir(): Promise<void> {
+        if (this.dirEnsured) { return; }
+        await this.fsImpl.mkdir(this.historyDir, { recursive: true });
+        this.dirEnsured = true;
+    }
+
+    /**
+     * 追加一条快照到 {key}.jsonl。
+     *
+     * 并发保护：同一 Key 的多次 append 通过内存 Promise chain 串行执行，
+     * 避免并发 append 与后续 prune（read-modify-write）交错损坏文件。
+     * 容错：内部 try-catch，失败仅 console.warn，不抛错（保证不阻断刷新）。
+     */
+    append(key: string, snapshot: UsageSnapshot): Promise<void> {
+        const prev = this.appendChains.get(key) ?? Promise.resolve();
+        const task = prev.then(() => this.appendUnchecked(key, snapshot));
+        // chain 设为永远 resolve，确保单次失败不阻断后续 append
+        this.appendChains.set(key, task.then(undefined, () => undefined));
+        return task;
+    }
+
+    private async appendUnchecked(key: string, snapshot: UsageSnapshot): Promise<void> {
+        try {
+            await this.ensureHistoryDir();
+            const file = path.join(this.historyDir, `${sanitizeKey(key)}.jsonl`);
+            const line = JSON.stringify(snapshot) + '\n';
+            await this.fsImpl.appendFile(file, line, 'utf8');
+        } catch (err) {
+            console.warn(`[HistoryStore] append 失败 key=${key}:`, err);
+        }
+    }
+
+    /**
+     * 读取指定 Key 在 [from, to] 时间范围内的快照，并按降采样策略返回：
+     * - 范围 ≤ 24h：返回逐点（按 ts 升序）
+     * - 范围 > 24h：按小时桶聚合（每桶取最后一个点），按 ts 升序
+     *
+     * 容错：文件不存在/解析失败返回空数组，不抛错。
+     */
+    async read(key: string, range: { from: number; to: number }): Promise<UsageSnapshot[]> {
+        try {
+            const file = path.join(this.historyDir, `${sanitizeKey(key)}.jsonl`);
+            let content: string;
+            try {
+                content = await this.fsImpl.readFile(file, 'utf8');
+            } catch {
+                return []; // 文件不存在视为空历史
+            }
+            const points = parseJsonl(content);
+            const filtered = points.filter((s) => s.ts >= range.from && s.ts <= range.to);
+            const span = range.to - range.from;
+            if (span <= RECENT_WINDOW_MS) {
+                return filtered.sort((a, b) => a.ts - b.ts);
+            }
+            return downsampleHourly(filtered);
+        } catch (err) {
+            console.warn(`[HistoryStore] read 失败 key=${key}:`, err);
+            return [];
+        }
+    }
+
+    /**
+     * 遍历 history 目录所有 .jsonl 文件：
+     * - 删除 ts 早于 (now - 7天) 的行
+     * - 单文件剩余行 > 5000 时，强制裁剪保留最近 5000 行
+     *
+     * 容错：单文件失败不影响其他文件；整体失败仅 console.warn。
+     */
+    async prune(): Promise<void> {
+        try {
+            await this.ensureHistoryDir();
+            const files = await this.fsImpl.readdir(this.historyDir);
+            const cutoff = Date.now() - RETENTION_MS;
+            for (const name of files) {
+                if (!name.endsWith('.jsonl')) { continue; }
+                const file = path.join(this.historyDir, name);
+                try {
+                    await this.pruneFile(file, cutoff);
+                } catch (err) {
+                    console.warn(`[HistoryStore] prune 单文件失败 ${name}:`, err);
+                }
+            }
+        } catch (err) {
+            console.warn(`[HistoryStore] prune 失败:`, err);
+        }
+    }
+
+    private async pruneFile(file: string, cutoff: number): Promise<void> {
+        let content: string;
+        try {
+            content = await this.fsImpl.readFile(file, 'utf8');
+        } catch {
+            return; // 读取失败跳过该文件
+        }
+        const points = parseJsonl(content);
+        let kept = points.filter((s) => s.ts >= cutoff);
+        if (kept.length > MAX_POINTS_PER_FILE) {
+            kept = kept.slice(kept.length - MAX_POINTS_PER_FILE);
+        }
+        const text =
+            (kept.length > 0 ? kept.map((p) => JSON.stringify(p)).join('\n') + '\n' : '');
+        await this.fsImpl.writeFile(file, text, 'utf8');
+    }
+
+    /** 删除整个 {key}.jsonl。文件不存在视为成功（不报错）。 */
+    async deleteKey(key: string): Promise<void> {
+        try {
+            const file = path.join(this.historyDir, `${sanitizeKey(key)}.jsonl`);
+            await this.fsImpl.unlink(file);
+        } catch (err) {
+            // 文件不存在（ENOENT）等不视为错误，仅记录便于排查
+            console.warn(`[HistoryStore] deleteKey 失败 key=${key}:`, err);
+        }
+    }
+
+    /**
+     * 列出有历史数据的所有 Key 标识。
+     *
+     * 返回 sanitized 后的文件名（去掉 .jsonl 后缀）。
+     * 注意：sanitizeKey 有损，无法反推原始 Key 名——调用方应自行维护
+     * name→sanitized 映射，或接受以 sanitized 标识作为 Key 句柄。
+     */
+    async getAllKeysWithHistory(): Promise<string[]> {
+        try {
+            await this.ensureHistoryDir();
+            const files = await this.fsImpl.readdir(this.historyDir);
+            return files.filter((f) => f.endsWith('.jsonl')).map((f) => f.slice(0, -'.jsonl'.length));
+        } catch (err) {
+            console.warn(`[HistoryStore] getAllKeysWithHistory 失败:`, err);
+            return [];
+        }
+    }
+}
+
+/** 解析 JSONL 文本，跳过空行与解析失败/结构不合法的行 */
+function parseJsonl(text: string): UsageSnapshot[] {
+    const result: UsageSnapshot[] = [];
+    const lines = text.split('\n');
+    for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) { continue; }
+        let obj: unknown;
+        try {
+            obj = JSON.parse(line);
+        } catch {
+            continue; // 跳过损坏行
+        }
+        // 运行时结构校验（JSON.parse 返回 unknown，需 narrow 后方可作为 UsageSnapshot 使用）
+        if (
+            typeof obj === 'object' && obj !== null &&
+            typeof (obj as Record<string, unknown>).ts === 'number' &&
+            typeof (obj as Record<string, unknown>).pct5h === 'number' &&
+            typeof (obj as Record<string, unknown>).used5h === 'number' &&
+            typeof (obj as Record<string, unknown>).total5h === 'number'
+        ) {
+            result.push(obj as UsageSnapshot);
+        }
+    }
+    return result;
+}
+
+/**
+ * 按小时桶聚合降采样：桶 key = floor(ts / 1h)，每桶保留 ts 最大的点。
+ * 返回结果按 ts 升序排序。
+ */
+function downsampleHourly(points: UsageSnapshot[]): UsageSnapshot[] {
+    const buckets = new Map<number, UsageSnapshot>();
+    for (const p of points) {
+        const bucket = Math.floor(p.ts / MS_PER_HOUR);
+        const existing = buckets.get(bucket);
+        if (!existing || p.ts > existing.ts) {
+            buckets.set(bucket, p);
+        }
+    }
+    return Array.from(buckets.values()).sort((a, b) => a.ts - b.ts);
+}
