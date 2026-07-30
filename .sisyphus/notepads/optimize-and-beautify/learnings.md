@@ -174,3 +174,47 @@ sanitize/常量/ctor校验/append+逐点read/降采样(2桶)/getAllKeys/read-mis
 - 验证：tsc --noEmit / compile / eslint 三项均 exit 0；LSP clean；grep 确认 0 个 onclick=、0 个 script src=（安全不变量全保留）
 - 注意：toggleGroup 折叠是前端自处理（CSS .collapsed → max-height:0 + rotate toggle 图标），MVP 不持久化折叠状态，刷新后重置为展开
 - 注意：setGroup 消息变体未加入 WebviewMessage（MVP 未提供前端 UI 改 group，仅 listKeys 读取已有 group；T14 后续如需编辑 UI 可补 setGroup case → handleSetGroup）
+
+## T15 Predictor 模块（src/services/predictor.ts）
+- 新建 `src/services/` 目录（原项目无此目录）。Predictor 类 + Prediction 判别联合类型。
+- **依赖注入用结构化接口**（`PredictorDeps.historyStore.read`）而非直接 import HistoryStore 类——解耦，可注入 mock 单测。
+- HistoryStore.read 的 24h 内逐点精度与 SAMPLE_WINDOW_MS=24h 对齐；过滤 pct=0 的点（无效/未上报）避免污染回归。
+- **判别联合 kind 字段**强制 UI 调用方 switch 处理 insufficient/noTrend/estimate 三分支，TS narrowing 保证 confidence 仅在 estimate 分支可访问。
+- 最小二乘实现注意 `den===0` 兜底（所有 ts 相同，理论不会发生但 strict 下除零需显式处理）。
+- 置信度阈值：n>=10 且 slopePerHour>1 才 medium——保守优先，符合"诚实标注不确定性"决策。
+- 验证：npm run compile / tsc --noEmit / npm run lint 三项退出码 0，LSP 无 diagnostics。本任务未触碰 htmlTemplateBuilder.ts（UI 接入在后续批次）。
+
+## T22 执行记录（statusBar 精修）— 2026-07-31
+- **重写 src/ui/statusBar.ts**（245→287 行，拆分换可读性）：删除 formatNumber/fmtNum/getResetCountdown 三处重复实现，全部改用 shared 模块。
+- **import 策略**：只 import 实际用到的（THRESHOLDS/COLOR_LEVEL/getStatusLevel/formatTokens/formatTokensFull/formatCountdown）。**未 import getStatusIcon**——tooltip 已用更细的 getDetailedEmoji（5档）取代三档图标，import 了会 unused。这是对任务 a import 清单的有意偏离（getDetailedEmoji 覆盖且优于 getStatusIcon）。
+- **buildTooltip 拆分为 5 子方法**（均 < 40 行）：buildPlanSection(25)/buildQuotaSection(24)/buildWeeklySection(19)/buildMcpSection(22)/build24hStatsSection(15)。buildTooltip(27 行) 仅组装。每个返回 string[]，用 lines.push(...section) 拼接。
+- **getDetailedEmoji（5档 tooltip emoji）**：<60🟢 / 60-85🟡 / 85-95🔴 / ≥95🚨。注意任务 d 写"<30🟢/30-60🟢"两档都是绿，合并为 <60→🟢。内部用 THRESHOLDS.ERROR/WARNING（满足任务 e）。
+- **backgroundColor**：用 getStatusLevel(maxPct) 判断 COLOR_LEVEL.ERROR/WARNING（满足任务 a 的"替换引用"+ 任务 e 的阈值统一，因 getStatusLevel 内部读 THRESHOLDS）。
+- **showLoading** 改为 ` $(sync~spin) 智谱 `（原 $(loading~spin) GLM: 刷新中...）。注意用反引号模板字符串（codicon 转义）。
+- **formatTokens vs formatTokensFull 分工**：formatTokens（紧凑 toFixed(0)，18M）用于状态栏 text；formatTokensFull（千分位）用于 tooltip 表格。状态栏格式 $(cloud) [name] GLM: 45% W:30% | 18M/40M 保持不变（M 从 18.0M→18M 是 T4 有意决策）。
+- **⚠️ 类型坑**：UsageData 的 modelCallCount/modelTokensUsage/networkSearchCount/webReadCount 是 
+umber | undefined，但 shared 的 formatTokensFull 签名是 (n: number)（T4 未处理 undefined）。加私有 mt(n?: number) 包装（undefined→'-'，保持原 fmtNum 语义）。**不改 shared 模块**（超出本任务范围，且 webview 侧已用 !== undefined 守卫）。MCP 区块的 mcpCurrentValue/mcpTotal 同样可选，但已有 if (data.mcp... !== undefined) 守卫，直接用 formatTokensFull 安全。
+- **remainingMs 辅助**：formatCountdown 接收剩余毫秒（非时间戳），故加 emainingMs(resetTime) = esetTime - Date.now()，undefined→0（formatCountdown 对 ≤0 返回 '已重置'）。
+- **不变量保留**：MarkdownString isTrusted=true/supportThemeIcons=true；命令注册（extension.ts 职责）未动；核心状态栏格式未动；无新依赖。
+- **验证**：tsc --noEmit exit 0 / compile exit 0 / eslint exit 0（无 warning）/ LSP clean（all severity 无诊断）。
+
+## T17 Chart.js 内联注入 + 多环嵌套（2026-07-31）
+- Chart.js v4.4.1 UMD（205KB）下载到 `src/ui/vendor/chart.umd.min.js`
+- **关键坑**：tsc 不拷贝非 .ts 文件，`out/ui/vendor/` 不会自动生成；且 `.vscodeignore` 排除 `src/**`，打包后 `src/ui/vendor/` 丢失
+- **解决方案**：
+  1. `package.json` compile script 加 `node -e` 拷贝步骤：tsc 后 `copyFileSync(src/ui/vendor → out/ui/vendor)`
+  2. `loadChartJsInline()` 双候选路径：`__dirname/vendor/`（编译产物）+ `../../src/ui/vendor/`（开发 fallback）
+  3. 模块级常量 `CHART_JS_CODE` 缓存（避免每次 buildHtml 读文件）
+- Chart.js 源码含 58 个反引号 + 48 个 `${}` 占位符，**不能用模板字面量包裹**（会破坏字符串），必须用 `fs.readFileSync` 读取后注入
+- `buildScript()` 内联方式：`${CHART_JS_CODE}` 直接插入，外层 `try/catch` 包裹保证 Chart 失败不影响其他功能
+- **多环嵌套设计**：
+  - viewBox 180×180，cx=cy=90（原 160×160/r=68 单环已移除）
+  - 内环 5h: r=50；中环 周: r=62；外环 MCP: r=74
+  - stroke-width 10→6（多环避免重叠）
+  - 入场动画：每个 `.ring-fg` 存 `data-target-offset`，setTimeout 遍历设置 strokeDashoffset 触发 CSS transition
+  - 老套餐无 weekly/mcp 时自动降级为单环（rings.push 条件判断）
+  - 多环时显示图例（`.ring-legend`）标注各环含义
+- 移除常量：`RING_RADIUS`、`RING_CIRCUMFERENCE`、前端 `CIRC`（多环每环独立计算周长 `2*PI*r`）
+- 安全不变量全部保留：`data-action`、`esc()`、`dataset.name`、无 onclick
+- 验证：HTML 输出 236079 字节，含 Chart.js UMD + 多环 viewBox + data-target-offset，无常量泄漏
+

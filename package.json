@@ -114,7 +114,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
+    "compile": "tsc -p ./ && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync(p.join('out','ui','vendor'),{recursive:true});fs.copyFileSync(p.join('src','ui','vendor','chart.umd.min.js'),p.join('out','ui','vendor','chart.umd.min.js'))\"",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts"
   },

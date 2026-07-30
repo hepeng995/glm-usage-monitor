@@ -1399,7 +1399,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 15. **用量耗尽预测 — 线性外推 + 不确定性标注 + 数据不足拒绝**
+- [x] 15. **用量耗尽预测 — 线性外推 + 不确定性标注 + 数据不足拒绝**
 
   **What to do**:
   - 创建 `src/services/predictor.ts`：
@@ -1553,7 +1553,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 17. **Chart.js UMD 注入 + 多环嵌套进度可视化**
+- [x] 17. **Chart.js UMD 注入 + 多环嵌套进度可视化**
 
   **What to do**:
   - **Chart.js UMD 内联注入**（采纳用户"引入图表库"+ Metis 体积披露）：
@@ -1937,7 +1937,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 22. **状态栏精修 — 进度条精化 + 阈值细粒度 + 加载态**
+- [x] 22. **状态栏精修 — 进度条精化 + 阈值细粒度 + 加载态**
 
   **What to do**:
   - `src/ui/statusBar.ts` 精修：

@@ -1,15 +1,26 @@
 /**
  * 状态栏管理模块
- * 
+ *
  * 在VSCode状态栏显示智谱用量概览
  * 格式: $(cloud) GLM: 45% | 18M/40M
  * 悬停显示Markdown富文本用量详情
  * 颜色根据用量比例变化：绿色(<60%) → 黄色(60-85%) → 红色(>85%)
+ *
+ * 格式化/阈值/状态等级统一复用 shared 模块（formatters + constants），
+ * 本文件只保留状态栏专有逻辑（进度条、Tooltip 区块组装）。
  */
 
 import * as vscode from 'vscode';
 import type { UsageData } from '../api/types';
 import { PLAN_COMMON, formatPlanName } from '../api/plans';
+import {
+    THRESHOLDS,
+    COLOR_LEVEL,
+    getStatusLevel,
+    formatTokens,
+    formatTokensFull,
+    formatCountdown
+} from '../shared';
 
 export class StatusBarManager {
     private statusBarItem: vscode.StatusBarItem;
@@ -26,30 +37,6 @@ export class StatusBarManager {
     }
 
     /**
-     * 格式化数字为简短形式 (例: 18,000,000 → 18M)
-     */
-    private formatNumber(num: number): string {
-        if (num >= 1_000_000_000) {
-            return (num / 1_000_000_000).toFixed(1) + 'B';
-        }
-        if (num >= 1_000_000) {
-            return (num / 1_000_000).toFixed(1) + 'M';
-        }
-        if (num >= 1_000) {
-            return (num / 1_000).toFixed(1) + 'K';
-        }
-        return num.toString();
-    }
-
-    /**
-     * 格式化千分位数字
-     */
-    private fmtNum(num: number | undefined): string {
-        if (num === undefined) { return '-'; }
-        return num.toLocaleString('en-US');
-    }
-
-    /**
      * 生成进度条文本 (用Unicode方块字符)
      */
     private makeProgressBar(pct: number, length: number = 20): string {
@@ -59,113 +46,167 @@ export class StatusBarManager {
     }
 
     /**
-     * 生成重置倒计时文本
+     * 细粒度状态 emoji（5 档，用于 Tooltip 区块标题）
+     *
+     * 状态栏 backgroundColor 仍走 getStatusLevel 三档（safe/warning/error），
+     * 此处提供更细的视觉区分：≥95 🚨 / ≥85 🔴 / ≥60 🟡 / 其他 🟢。
      */
-    private getResetCountdown(resetTime: number | undefined): string {
-        if (!resetTime) { return '未知'; }
-        const diff = resetTime - Date.now();
-        if (diff <= 0) { return '即将重置'; }
-        const hours = Math.floor(diff / 3600000);
-        const minutes = Math.floor((diff % 3600000) / 60000);
-        return `${hours}h ${minutes}m`;
+    private getDetailedEmoji(pct: number): string {
+        if (pct >= 95) { return '🚨'; }
+        if (pct >= THRESHOLDS.ERROR) { return '🔴'; }
+        if (pct >= THRESHOLDS.WARNING) { return '🟡'; }
+        return '🟢';
     }
 
     /**
-     * 生成Markdown悬停提示
+     * 计算重置剩余毫秒数（formatCountdown 接收剩余毫秒，非绝对时间戳）
+     */
+    private remainingMs(resetTime: number | undefined): number {
+        if (!resetTime) { return 0; }
+        return resetTime - Date.now();
+    }
+
+    /**
+     * 千分位格式化（undefined → '-'，保持原 fmtNum 语义）
+     * formatTokensFull 是纯函数（仅接收 number），此方法封装业务层缺失语义
+     */
+    private fmt(n: number | undefined): string {
+        if (n === undefined) { return '-'; }
+        return formatTokensFull(n);
+    }
+
+    /**
+     * 套餐详情区块（有 planInfo 时展示完整卡片，数据来源 plans.ts 知识库）
+     */
+    private buildPlanSection(data: UsageData): string[] {
+        const plan = data.planInfo;
+        if (!plan) { return []; }
+        return [
+            `🏆 **套餐等级** — **${plan.displayName}**`,
+            '',
+            plan.description,
+            '',
+            `| 项目 | 内容 |`,
+            `|:--|--:|`,
+            `| $(credit-card) 月订阅费 | ¥${plan.priceMonthly} |`,
+            `| $(pulse) 用量倍数 | ${plan.multiplier}× Lite |`,
+            `| $(package) MCP 月配额 | ${formatTokensFull(plan.mcpMonthlyQuota)} 次 |`,
+            `| $(mention) 支持模型 | ${PLAN_COMMON.models.join(' / ')} |`,
+            '',
+            `$(info) ${PLAN_COMMON.highTierMultiplier}`,
+            '',
+            '---',
+            ''
+        ];
+    }
+
+    /**
+     * 5小时 Token 配额区块
+     * quotaAvailable 为 false 时不展示不可靠的百分比，仅提示刷新
+     */
+    private buildQuotaSection(data: UsageData): string[] {
+        if (!data.quotaAvailable) {
+            return [
+                '⚠️ **配额数据暂不可用**',
+                '',
+                '配额接口请求失败,百分比不可靠,请稍后刷新重试'
+            ];
+        }
+        const pct = Math.round(data.tokenPercentage);
+        const icon = this.getDetailedEmoji(pct);
+        const resetText = formatCountdown(this.remainingMs(data.nextResetTime));
+        return [
+            `${icon} **5小时 Token 配额**`,
+            '',
+            `\`${this.makeProgressBar(pct)}\` **${pct}%**`,
+            '',
+            `已用 **${formatTokensFull(data.tokenUsed)}** / 总量 **${formatTokensFull(data.tokenTotal)}**`,
+            '',
+            `$(clock) 重置倒计时: **${resetText}**`
+        ];
+    }
+
+    /**
+     * 周限额区块（新套餐 Coding Plan 独有）
+     */
+    private buildWeeklySection(data: UsageData): string[] {
+        if (data.weeklyPercentage === undefined) { return []; }
+        const wp = Math.round(data.weeklyPercentage);
+        const icon = this.getDetailedEmoji(wp);
+        const resetText = formatCountdown(this.remainingMs(data.weeklyNextResetTime));
+        return [
+            '',
+            '---',
+            '',
+            `${icon} **📅 周限额**`,
+            '',
+            `\`${this.makeProgressBar(wp)}\` **${wp}%**`,
+            '',
+            `$(clock) 周重置倒计时: **${resetText}**`
+        ];
+    }
+
+    /**
+     * MCP 月度配额区块
+     */
+    private buildMcpSection(data: UsageData): string[] {
+        if (data.mcpPercentage === undefined) { return []; }
+        const mcpPct = Math.round(data.mcpPercentage);
+        const lines = [
+            '',
+            '---',
+            '',
+            `📦 **MCP 月度配额** — **${mcpPct}%**`,
+            '',
+            `\`${this.makeProgressBar(mcpPct)}\``
+        ];
+        if (data.mcpCurrentValue !== undefined && data.mcpTotal !== undefined) {
+            lines.push(
+                '',
+                `已用 **${formatTokensFull(data.mcpCurrentValue)}** / 总量 **${formatTokensFull(data.mcpTotal)}**`
+            );
+        }
+        return lines;
+    }
+
+    /**
+     * 24 小时统计表格区块
+     */
+    private build24hStatsSection(data: UsageData): string[] {
+        return [
+            '',
+            '---',
+            '',
+            '**24 小时统计**',
+            '',
+            `| 指标 | 数值 |`,
+            `|:--|--:|`,
+            `| $(symbol-method) 模型调用 | ${this.fmt(data.modelCallCount)} 次 |`,
+            `| $(symbol-key) Token 消耗 | ${this.fmt(data.modelTokensUsage)} |`,
+            `| $(search) 网络搜索 | ${this.fmt(data.networkSearchCount)} 次 |`,
+            `| $(globe) Web 读取 | ${this.fmt(data.webReadCount)} 次 |`
+        ];
+    }
+
+    /**
+     * 生成Markdown悬停提示（组装各子区块）
      */
     private buildTooltip(data: UsageData): vscode.MarkdownString {
-        const pct = Math.round(data.tokenPercentage);
-        const resetText = this.getResetCountdown(data.nextResetTime);
         const planName = formatPlanName(data.planLevel);
-        const plan = data.planInfo;
-
-        // 状态图标
-        const statusIcon = pct >= 85 ? '🔴' : pct >= 60 ? '🟡' : '🟢';
 
         const lines: string[] = [];
-
         // 标题
         lines.push(`**$(cloud) 智谱 AI 用量监控** · ${planName}`);
         lines.push('');
         lines.push('---');
         lines.push('');
 
-        // 套餐详情区块(有 planInfo 时展示完整卡片,数据来源 plans.ts 知识库)
-        if (plan) {
-            lines.push(`🏆 **套餐等级** — **${plan.displayName}**`);
-            lines.push('');
-            lines.push(plan.description);
-            lines.push('');
-            lines.push(`| 项目 | 内容 |`);
-            lines.push(`|:--|--:|`);
-            lines.push(`| $(credit-card) 月订阅费 | ¥${plan.priceMonthly} |`);
-            lines.push(`| $(pulse) 用量倍数 | ${plan.multiplier}× Lite |`);
-            lines.push(`| $(package) MCP 月配额 | ${this.fmtNum(plan.mcpMonthlyQuota)} 次 |`);
-            lines.push(`| $(mention) 支持模型 | ${PLAN_COMMON.models.join(' / ')} |`);
-            lines.push('');
-            lines.push(`$(info) ${PLAN_COMMON.highTierMultiplier}`);
-            lines.push('');
-            lines.push('---');
-            lines.push('');
-        }
-
-        // 5小时Token配额(quotaAvailable 为 false 时不展示不可靠的百分比)
-        if (!data.quotaAvailable) {
-            lines.push('⚠️ **配额数据暂不可用**');
-            lines.push('');
-            lines.push('配额接口请求失败,百分比不可靠,请稍后刷新重试');
-        } else {
-            lines.push(`${statusIcon} **5小时 Token 配额**`);
-            lines.push('');
-            lines.push(`\`${this.makeProgressBar(pct)}\` **${pct}%**`);
-            lines.push('');
-            lines.push(`已用 **${this.fmtNum(data.tokenUsed)}** / 总量 **${this.fmtNum(data.tokenTotal)}**`);
-            lines.push('');
-            lines.push(`$(clock) 重置倒计时: **${resetText}**`);
-        }
-
-        // 周限额（新套餐 Coding Plan 独有）
-        if (data.weeklyPercentage !== undefined) {
-            const wp = Math.round(data.weeklyPercentage);
-            const weekStatusIcon = wp >= 85 ? '🔴' : wp >= 60 ? '🟡' : '🟢';
-            const weekResetText = this.getResetCountdown(data.weeklyNextResetTime);
-            lines.push('');
-            lines.push('---');
-            lines.push('');
-            lines.push(`${weekStatusIcon} **📅 周限额**`);
-            lines.push('');
-            lines.push(`\`${this.makeProgressBar(wp)}\` **${wp}%**`);
-            lines.push('');
-            lines.push(`$(clock) 周重置倒计时: **${weekResetText}**`);
-        }
-
-        // MCP月度配额
-        if (data.mcpPercentage !== undefined) {
-            const mcpPct = Math.round(data.mcpPercentage);
-            lines.push('');
-            lines.push('---');
-            lines.push('');
-            lines.push(`📦 **MCP 月度配额** — **${mcpPct}%**`);
-            lines.push('');
-            lines.push(`\`${this.makeProgressBar(mcpPct)}\``);
-            if (data.mcpCurrentValue !== undefined && data.mcpTotal !== undefined) {
-                lines.push('');
-                lines.push(`已用 **${this.fmtNum(data.mcpCurrentValue)}** / 总量 **${this.fmtNum(data.mcpTotal)}**`);
-            }
-        }
-
-        // 24h统计
-        lines.push('');
-        lines.push('---');
-        lines.push('');
-        lines.push('**24 小时统计**');
-        lines.push('');
-        lines.push(`| 指标 | 数值 |`);
-        lines.push(`|:--|--:|`);
-        lines.push(`| $(symbol-method) 模型调用 | ${this.fmtNum(data.modelCallCount)} 次 |`);
-        lines.push(`| $(symbol-key) Token 消耗 | ${this.fmtNum(data.modelTokensUsage)} |`);
-        lines.push(`| $(search) 网络搜索 | ${this.fmtNum(data.networkSearchCount)} 次 |`);
-        lines.push(`| $(globe) Web 读取 | ${this.fmtNum(data.webReadCount)} 次 |`);
+        // 各区块
+        lines.push(...this.buildPlanSection(data));
+        lines.push(...this.buildQuotaSection(data));
+        lines.push(...this.buildWeeklySection(data));
+        lines.push(...this.buildMcpSection(data));
+        lines.push(...this.build24hStatsSection(data));
 
         // 底部
         lines.push('');
@@ -184,8 +225,8 @@ export class StatusBarManager {
      */
     update(data: UsageData, keyName?: string): void {
         const pct = Math.round(data.tokenPercentage);
-        const used = this.formatNumber(data.tokenUsed);
-        const total = this.formatNumber(data.tokenTotal);
+        const used = formatTokens(data.tokenUsed);
+        const total = formatTokens(data.tokenTotal);
         const nameTag = keyName ? `[${keyName}] ` : '';
 
         // 如果有周限额，在状态栏也显示
@@ -197,13 +238,14 @@ export class StatusBarManager {
         this.statusBarItem.text = `$(cloud) ${nameTag}GLM: ${pct}%${weeklyTag} | ${used}/${total}`;
         this.statusBarItem.tooltip = this.buildTooltip(data);
 
-        // 根据用量百分比设置颜色（取5h和周限额中较高的）
+        // 根据用量百分比设置颜色（取5h和周限额中较高的，复用 shared 的 getStatusLevel）
         const maxPct = Math.max(pct, data.weeklyPercentage ?? 0);
-        if (maxPct >= 85) {
+        const level = getStatusLevel(maxPct);
+        if (level === COLOR_LEVEL.ERROR) {
             this.statusBarItem.backgroundColor = new vscode.ThemeColor(
                 'statusBarItem.errorBackground'
             );
-        } else if (maxPct >= 60) {
+        } else if (level === COLOR_LEVEL.WARNING) {
             this.statusBarItem.backgroundColor = new vscode.ThemeColor(
                 'statusBarItem.warningBackground'
             );
@@ -233,10 +275,10 @@ export class StatusBarManager {
     }
 
     /**
-     * 显示加载中状态
+     * 显示加载中状态（旋转图标）
      */
     showLoading(): void {
-        this.statusBarItem.text = '$(loading~spin) GLM: 刷新中...';
+        this.statusBarItem.text = `$(sync~spin) 智谱`;
     }
 
     dispose(): void {

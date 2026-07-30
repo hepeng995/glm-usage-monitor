@@ -16,12 +16,38 @@
  * 嵌入 <script> 标签内，禁止拆为多文件（无构建工具约束）。
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import { PLAN_COMMON } from '../api/plans';
 
-/** 环形进度条半径（与前端 SVG r=68 对齐） */
-const RING_RADIUS = 68;
-/** 环形进度条周长（2πr），注入前端供 stroke-dasharray 使用 */
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+/**
+ * Chart.js v4 UMD 源码（构建期一次性读取，内联到 buildScript()）。
+ *
+ * 路径解析：__dirname 在编译后指向 out/ui/，源码期 vendor 文件在 src/ui/vendor/。
+ * 为兼容两种场景，尝试两个路径：
+ *   1. out/ui/vendor/chart.umd.min.js（编译产物，由 .vscodeignore 规则决定是否拷贝）
+ *   2. src/ui/vendor/chart.umd.min.js（源码相对路径，开发/编译都可用）
+ *
+ * 读取失败时返回空串（Chart 功能降级，前端 try/catch 包裹使用处）。
+ */
+function loadChartJsInline(): string {
+    const candidates = [
+        path.join(__dirname, 'vendor', 'chart.umd.min.js'),
+        path.join(__dirname, '..', '..', 'src', 'ui', 'vendor', 'chart.umd.min.js'),
+    ];
+    for (const p of candidates) {
+        try {
+            const code = fs.readFileSync(p, 'utf8');
+            if (code && code.length > 1000) return code;
+        } catch {
+            // 继续尝试下一个候选路径
+        }
+    }
+    return '';
+}
+
+/** 缓存 Chart.js 源码（模块级，避免每次 buildHtml 都读文件） */
+const CHART_JS_CODE = loadChartJsInline();
 
 /**
  * 构建完整的 Webview HTML 文档。
@@ -210,16 +236,20 @@ function buildStyles(): string {
         .plan-cell { padding: 12px 14px; background: rgba(255, 255, 255, 0.02); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.04); }
         .plan-tip { margin-top: 12px; font-size: 11px; opacity: 0.45; line-height: 1.6; }
 
-        /* 核心环形进度 */
+        /* 核心环形进度（多环嵌套：内→外 = 5h → 周 → MCP） */
         .hero-stats { display: flex; align-items: center; justify-content: center; gap: 60px; margin-bottom: 40px; }
-        .ring-wrapper { position: relative; width: 160px; height: 160px; }
+        .ring-wrapper { position: relative; width: 180px; height: 180px; }
         .ring-svg { transform: rotate(-90deg); }
-        .ring-circle { fill: none; stroke-width: 10; stroke-linecap: round; }
-        .ring-bg { stroke: rgba(255, 255, 255, 0.04); }
-        .ring-fg { transition: stroke-dashoffset 1.5s cubic-bezier(0.16, 1, 0.3, 1); filter: drop-shadow(0 0 6px var(--ring-color)); }
-        .ring-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .ring-circle { fill: none; stroke-width: 6; stroke-linecap: round; }
+        .ring-bg { stroke: rgba(128, 128, 128, 0.15); }
+        .ring-fg { transition: stroke-dashoffset 1.5s cubic-bezier(0.16, 1, 0.3, 1); filter: drop-shadow(0 0 4px var(--ring-color)); }
+        .ring-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; pointer-events: none; }
         .ring-val { font-size: 38px; font-weight: 800; letter-spacing: -1px; }
         .ring-label { font-size: 12px; opacity: 0.5; }
+        /* 多环图例（环右侧小标签） */
+        .ring-legend { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: 11px; opacity: 0.7; }
+        .ring-legend-item { display: flex; align-items: center; gap: 6px; }
+        .ring-legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 
         /* 统计卡片网格 */
         .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-top: 24px; }
@@ -309,11 +339,17 @@ function buildBody(): string {
 function buildScript(): string {
     // 注入常量到前端作用域（套餐共享规则，单一事实源 plans.ts）
     const planCommonLiteral = JSON.stringify(PLAN_COMMON);
-    const circumferenceLiteral = RING_CIRCUMFERENCE.toFixed(2);
 
     return `
+        // === Chart.js v4 UMD 内联注入（构建期读取 vendor/chart.umd.min.js，避免 CDN/构建工具）===
+        // 读取失败时为空串，下方 try/catch 保证 Chart 不可用时前端其他功能不受影响。
+        try {
+            ${CHART_JS_CODE}
+        } catch (e) {
+            console.warn('[Webview] Chart.js 内联执行失败，图表功能降级:', e);
+        }
+
         const vscode = acquireVsCodeApi();
-        const CIRC = ${circumferenceLiteral};
         // 套餐共享规则(由扩展侧 plans.ts 知识库同步，保持单一事实源)
         const PLAN_COMMON = ${planCommonLiteral};
 
@@ -486,7 +522,6 @@ function buildScript(): string {
 
         function buildDashboard(d) {
             var colorObj = getColorInfo(d.tokenPercentage || 0);
-            var offset = CIRC * (1 - (d.tokenPercentage || 0) / 100);
             // planInfo 由扩展侧 plans.ts 知识库匹配后填充，前端直接读取展示
             var pi = d.planInfo;
             var planDisplay = pi ? pi.displayName : (d.planLevel ? d.planLevel.toUpperCase() : 'STANDARD');
@@ -512,12 +547,43 @@ function buildScript(): string {
                 html += '<div class="quota-unavailable">⚠️ 配额接口请求失败，百分比数据暂不可靠，请稍后重新查询</div>';
             } else {
                 var p = Math.round(d.tokenPercentage || 0);
+                // 多环嵌套：内→外 = 5h → 周 → MCP（老套餐无 weekly/mcp 时自动降级为单环/双环）
+                var rings = [];
+                rings.push({ pct: d.tokenPercentage || 0, r: 50, label: '5h' });
+                if (d.weeklyPercentage !== undefined) {
+                    rings.push({ pct: d.weeklyPercentage, r: 62, label: '周' });
+                }
+                if (d.mcpPercentage !== undefined) {
+                    rings.push({ pct: d.mcpPercentage, r: 74, label: 'MCP' });
+                }
+                var ringSvg = '<svg class="ring-svg" width="180" height="180" viewBox="0 0 180 180">';
+                rings.forEach(function(ring) {
+                    var circ = 2 * Math.PI * ring.r;
+                    var ringColor = getColorInfo(ring.pct).hex;
+                    var targetOffset = (circ * (1 - ring.pct / 100)).toFixed(2);
+                    // 背景环（灰底）
+                    ringSvg += '<circle class="ring-circle ring-bg" cx="90" cy="90" r="' + ring.r + '"/>';
+                    // 前景环（初始 dashoffset=周长 全隐藏，data-target-offset 存目标值，入场动画时设置）
+                    ringSvg += '<circle class="ring-circle ring-fg" data-target-offset="' + targetOffset + '" cx="90" cy="90" r="' + ring.r + '" stroke="' + ringColor + '" stroke-dasharray="' + circ.toFixed(2) + '" stroke-dashoffset="' + circ.toFixed(2) + '"/>';
+                });
+                ringSvg += '</svg>';
+
                 html += '<div class="hero-stats"><div class="ring-wrapper">';
-                html += '<svg class="ring-svg" width="160" height="160"><circle class="ring-circle ring-bg" cx="80" cy="80" r="68"/><circle class="ring-circle ring-fg" cx="80" cy="80" r="68" stroke="' + colorObj.hex + '" stroke-dasharray="' + CIRC + '" stroke-dashoffset="' + CIRC + '"/></svg>';
-                html += '<div class="ring-content"><div class="ring-val" style="color:' + colorObj.hex + '">' + p + '%</div><div class="ring-label">5h 配额</div></div></div>';
+                html += ringSvg;
+                html += '<div class="ring-content"><div class="ring-val" style="color:' + colorObj.hex + '">' + p + '%</div><div class="ring-label">5h 配额</div></div>';
+                html += '</div>';
                 html += '<div style="flex:1; display:flex; flex-direction:column; gap:20px; padding-left:24px; border-left:1px solid rgba(255,255,255,0.05);">';
                 html += '<div><div class="cd-label">已用 Token</div><div class="cd-val">' + fmt(d.tokenUsed) + '</div><div class="cd-sub">配额上限 ' + fmt(d.tokenTotal) + '</div></div>';
                 html += '<div><div class="cd-label">⏳ 下次重置倒计时</div><div class="cd-val">' + resetTxt(d.nextResetTime) + '</div></div>';
+                // 多环图例（仅多环时显示，帮助区分各环含义）
+                if (rings.length > 1) {
+                    html += '<div class="ring-legend">';
+                    rings.forEach(function(ring) {
+                        var lc = getColorInfo(ring.pct).hex;
+                        html += '<div class="ring-legend-item"><span class="ring-legend-dot" style="background:' + lc + '"></span>' + esc(ring.label) + ' 配额 ' + Math.round(ring.pct) + '%</div>';
+                    });
+                    html += '</div>';
+                }
                 html += '</div></div>';
             }
 
@@ -533,7 +599,7 @@ function buildScript(): string {
             html += '<div class="card-cell"><div class="cd-label">🤖 模型调用 (24h)</div><div class="cd-val">' + fmt(d.modelCallCount) + '</div><div class="cd-sub">消耗 Token: ' + fmt(d.modelTokensUsage) + '</div></div>';
             html += '<div class="card-cell"><div class="cd-label">🔍 工具调用 (24h)</div><div class="cd-val">' + fmt((d.networkSearchCount || 0) + (d.webReadCount || 0)) + '</div><div class="cd-sub">搜索 ' + fmt(d.networkSearchCount) + ' | 抓取 ' + fmt(d.webReadCount) + '</div></div>';
             html += '</div></div>';
-            return { html: html, offset: offset };
+            return { html: html };
         }
 
         window.addEventListener('message', function(e) {
@@ -554,10 +620,12 @@ function buildScript(): string {
                     var result = buildDashboard(msg.data);
                     el.innerHTML = result.html;
                     el.style.maxHeight = '2000px';
-                    // 延迟触发动画
+                    // 延迟触发动画：遍历所有 .ring-fg（多环嵌套），按各自 data-target-offset 设置
                     setTimeout(function() {
-                        var fg = el.querySelector('.ring-fg');
-                        if (fg) fg.style.strokeDashoffset = result.offset;
+                        el.querySelectorAll('.ring-fg').forEach(function(fg) {
+                            var target = fg.dataset.targetOffset;
+                            if (target !== undefined && target !== null) fg.style.strokeDashoffset = target;
+                        });
                         el.querySelectorAll('.progress-bar').forEach(function(b) {
                             if (b.dataset.width) b.style.width = b.dataset.width;
                         });
