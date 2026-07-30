@@ -40,3 +40,20 @@
 - `npm run lint`（eslint，T3 后可用）
 - `npx vitest run`（T23 后可用）
 - `node ./out/test/runTest.js`（T24 后可用）
+
+## ⚠️ 环境问题：D 盘磁盘满（CRITICAL for npm commands）
+- D 盘（npm cache 在 `D:\SoftWare\nodejs\node_cache`）已满（0 GB free）
+- 所有 npm/npx 命令因写 debug log 失败报 ENOSPC
+- **解决**：每个 npm/npx 命令前设 `$env:npm_config_cache="F:\npm-tmp-cache"; $env:TMP="F:\npm-tmp"; $env:TEMP="F:\npm-tmp"`
+- **tsc 验证绕开 npm**：用 `node node_modules/typescript/bin/tsc -p ./`（不走 npm，不受影响）
+- 后续任务传给 subagent 时必须包含此环境变量指令
+
+## ESLint 版本决策（T3）
+- eslint@10 仅支持 flat config，不兼容 .eslintrc.json
+- 降级到 eslint@8.57.1（最后支持 .eslintrc.json 的版本）
+- @typescript-eslint/*@8.65.0 兼容 eslint^8.57.0
+
+## formatTokens 格式变更（T4）
+- 原 statusBar.formatNumber 用 toFixed(1)（18.0M），新 formatTokens 用 toFixed(0)（18M，更紧凑）
+- B 保留 toFixed(1)（1.2B）
+- T22（状态栏精修）需注意此变化会反映到状态栏显示

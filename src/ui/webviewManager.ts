@@ -1,0 +1,221 @@
+/**
+ * WebviewManager —— Webview 面板生命周期 + 消息路由（从 webview.ts 剥离）
+ *
+ * 职责（单一：UI 编排）：
+ *   1. 创建/reveal WebviewPanel（enableScripts:true，无 CSP）
+ *   2. 路由前端消息到对应服务（KeyManager/UsageService）
+ *   3. 增量推送 Key 列表（sendKeyList，安全不变量：明文 Key 永不进 Webview）
+ *   4. dispose 面板与消息订阅
+ *
+ * 不直接读写 vscode config（由 ConfigManager 统一）；
+ * 不直接调 fetchUsageData（由 UsageService 统一，复用缓存 + 历史采样）；
+ * 不直接处理 Key CRUD（由 KeyManager 统一，含级联清理）。
+ *
+ * 安全不变量（v0.5.0 加固，迁移自 webview.ts，勿破坏）：
+ *   1. sendKeyList 只传 {name, maskedKey, isActive}（明文 Key 永不进 Webview）
+ *   2. handleQueryKey 只接收 name，由本方法反查 ConfigManager 得到明文 Key 发请求
+ *   3. 无 CSP nonce（仅 enableScripts:true，HTML 由 HtmlTemplateBuilder 静态生成）
+ *
+ * 缓存策略：委托给 UsageService（30s TTL，键=name）。
+ * 原 webview.ts 的 queryCache 已上提到 UsageService，消除两层缓存冗余。
+ */
+
+import * as vscode from 'vscode';
+import type { ConfigManager } from '../config/configManager';
+import type { UsageService } from '../services/usageService';
+import type { KeyManager } from '../services/keyManager';
+import type { HistoryStore } from '../storage/historyStore';
+import type { UsageData } from '../api/types';
+import { buildHtml } from './htmlTemplateBuilder';
+
+/**
+ * Webview → Extension 消息（前端 postMessage 的载荷）。
+ * 前端只发明文 key 于 addKey（首次绑定），其余操作只传 name（安全不变量 #5）。
+ */
+export type WebviewMessage =
+    | { command: 'addKey'; name: string; key: string }
+    | { command: 'removeKey'; name: string }
+    | { command: 'queryKey'; name: string }
+    | { command: 'setActive'; name: string }
+    | { command: 'requestKeyList' };
+
+/**
+ * Extension → Webview 消息（postMessage 回前端的载荷）。
+ * updateKeyList 只携带 maskedKey（安全不变量 #1）。
+ */
+type ExtensionToWebviewMessage =
+    | { command: 'updateKeyList'; keys: SafeKeyItem[] }
+    | { command: 'queryStart'; name: string }
+    | { command: 'queryResult'; name: string; data: UsageData }
+    | { command: 'queryError'; name: string; text: string }
+    | { command: 'toast'; text: string; type: 'success' | 'error' };
+
+/** 推给前端的 Key 列表项（无明文 key，安全） */
+interface SafeKeyItem {
+    name: string;
+    maskedKey: string;
+    isActive: boolean;
+}
+
+/** WebviewManager 构造依赖（全注入，便于测试） */
+export interface WebviewManagerDeps {
+    configManager: ConfigManager;
+    usageService: UsageService;
+    keyManager: KeyManager;
+    /** HistoryStore 实例（保留注入位，当前 Webview 层未直接使用，预留给 T16 多 Key 汇总） */
+    historyStore: HistoryStore;
+}
+
+export class WebviewManager {
+    private panel?: vscode.WebviewPanel;
+    private readonly deps: WebviewManagerDeps;
+    private readonly disposables: vscode.Disposable[] = [];
+
+    constructor(deps: WebviewManagerDeps) {
+        this.deps = deps;
+    }
+
+    /**
+     * 显示面板（创建或 reveal）。
+     * HTML 由 HtmlTemplateBuilder 静态生成，无动态注入（消除 XSS 面）。
+     */
+    show(): void {
+        if (this.panel) {
+            this.panel.reveal(vscode.ViewColumn.One);
+            return;
+        }
+
+        this.panel = vscode.window.createWebviewPanel(
+            'zhipuUsage',
+            '智谱用量监控',
+            vscode.ViewColumn.One,
+            { enableScripts: true }
+        );
+        this.panel.webview.html = buildHtml();
+
+        // 处理 Webview 消息（类型安全路由）
+        const msgSub = this.panel.webview.onDidReceiveMessage(
+            (msg: WebviewMessage) => { void this.handleMessage(msg); }
+        );
+        this.disposables.push(msgSub);
+
+        this.panel.onDidDispose(() => {
+            this.panel = undefined;
+            for (const d of this.disposables) { d.dispose(); }
+            this.disposables.length = 0;
+        });
+    }
+
+    /** 面板是否可见（供 refresh 策略判断用） */
+    isVisible(): boolean {
+        return this.panel?.visible ?? false;
+    }
+
+    /** 销毁面板与所有订阅 */
+    dispose(): void {
+        this.panel?.dispose();
+        for (const d of this.disposables) { d.dispose(); }
+        this.disposables.length = 0;
+    }
+
+    // ========== 消息路由 ==========
+
+    private async handleMessage(msg: WebviewMessage): Promise<void> {
+        switch (msg.command) {
+            case 'addKey':
+                await this.handleAddKey(msg.name, msg.key);
+                break;
+            case 'removeKey':
+                await this.handleRemoveKey(msg.name);
+                break;
+            case 'queryKey':
+                // 安全不变量 #5：前端只传 name，由本方法反查明文 Key
+                await this.handleQueryKey(msg.name);
+                break;
+            case 'setActive':
+                await this.handleSetActive(msg.name);
+                break;
+            case 'requestKeyList':
+                // 前端加载完成后主动请求一次 Key 列表（替代服务端预渲染，单一渲染路径）
+                this.sendKeyList();
+                break;
+        }
+    }
+
+    /** 添加 Key：委托 KeyManager.addKey（含格式校验 + 唯一性校验） */
+    private async handleAddKey(name: string, key: string): Promise<void> {
+        const result = await this.deps.keyManager.addKey(name, key);
+        if (!result.ok) {
+            this.post({ command: 'toast', type: 'error', text: result.error ?? '添加失败' });
+            return;
+        }
+        this.sendKeyList();
+        this.post({ command: 'toast', type: 'success', text: `已添加 "${name}"` });
+    }
+
+    /** 删除 Key：委托 KeyManager.removeKey（含级联清理缓存 + 历史） */
+    private async handleRemoveKey(name: string): Promise<void> {
+        await this.deps.keyManager.removeKey(name);
+        this.sendKeyList();
+    }
+
+    /** 设置激活 Key：委托 KeyManager.setActive + 触发状态栏刷新 */
+    private async handleSetActive(name: string): Promise<void> {
+        await this.deps.keyManager.setActive(name);
+        this.sendKeyList();
+        vscode.commands.executeCommand('zhipu.refreshUsage');
+    }
+
+    /**
+     * 安全版查询：仅接收 name，由扩展侧反查明文 Key。
+     *
+     * 缓存 + 历史采样委托给 UsageService.fetchAndRecord：
+     *   - 命中 30s 缓存 → 立即返回（不发请求）
+     *   - 未命中 → fetcher(apiKey) 拉取，source='query' 触发历史写入
+     *   - 失败吞错返回 null → 本方法映射为 queryError
+     */
+    private async handleQueryKey(name: string): Promise<void> {
+        // 根据 name 反查 API Key（明文 Key 永不进 Webview）
+        const keys = this.deps.configManager.getApiKeys();
+        const keyItem = keys.find(k => k.name === name);
+        if (!keyItem) {
+            this.post({ command: 'queryError', name, text: `未找到 Key "${name}"` });
+            return;
+        }
+
+        this.post({ command: 'queryStart', name });
+        const data = await this.deps.usageService.fetchAndRecord(name, keyItem.key, 'query');
+        if (data) {
+            this.post({ command: 'queryResult', name, data });
+        } else {
+            // UsageService 吞错返回 null（详细错误已 console.warn 记录）
+            this.post({ command: 'queryError', name, text: '查询失败，请稍后重试' });
+        }
+    }
+
+    // ========== 推送前端 ==========
+
+    /**
+     * 类型安全的 postMessage 包装。
+     * 仅接受 ExtensionToWebviewMessage 联合类型，禁止裸 Record<string, unknown>。
+     */
+    private post(msg: ExtensionToWebviewMessage): void {
+        this.panel?.webview.postMessage(msg);
+    }
+
+    /**
+     * 增量推送 Key 列表（安全不变量 #1：明文 Key 永不进 Webview）。
+     *
+     * KeyManager.listKeys 已返回 maskedKey，本方法只做结构窄化
+     * （剥离 group 字段，前端不消费），确保前端只拿到 {name, maskedKey, isActive}。
+     */
+    private sendKeyList(): void {
+        const activeName = this.deps.configManager.getActiveKeyName();
+        const keys = this.deps.keyManager.listKeys(activeName).map<SafeKeyItem>(k => ({
+            name: k.name,
+            maskedKey: k.maskedKey,
+            isActive: k.isActive
+        }));
+        this.post({ command: 'updateKeyList', keys });
+    }
+}

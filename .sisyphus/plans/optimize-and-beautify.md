@@ -232,7 +232,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 > EVERY task MUST have: Recommended Agent Profile + Parallelization info + QA Scenarios.
 > A task WITHOUT QA Scenarios is INCOMPLETE. No exceptions.
 
-- [ ] 1. **架构决策落地 — 历史存储层抽象 + 采样/降采样策略固化**
+- [x] 1. **架构决策落地 — 历史存储层抽象 + 采样/降采样策略固化**
 
   **What to do**:
   - 创建 `src/storage/historyStore.ts`，定义 `HistoryStore` 接口与基于 `globalStorageUri` 的 JSONL 实现：
@@ -313,7 +313,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 2. **git 基线 — git init + repository.url 修正 + .gitignore 调整 + 首次提交**
+- [x] 2. **git 基线 — git init + repository.url 修正 + .gitignore 调整 + 首次提交**
 
   **What to do**:
   - `git init`（仓库当前非 git）
@@ -389,7 +389,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 3. **ESLint 配置补全 + .vscode/launch.json 调试配置**
+- [x] 3. **ESLint 配置补全 + .vscode/launch.json 调试配置**
 
   **What to do**:
   - 安装 devDependencies：`npm i -D eslint @typescript-eslint/parser @typescript-eslint/eslint-plugin`
@@ -467,7 +467,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 4. **共享常量 + 格式化模块抽取（constants + formatters）**
+- [x] 4. **共享常量 + 格式化模块抽取（constants + formatters）**
 
   **What to do**:
   - 创建 `src/shared/constants.ts`：
@@ -542,7 +542,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 5. **types.ts 收紧 — 联合类型 + 必返字段 + 抽取 modelUsageList**
+- [x] 5. **types.ts 收紧 — 联合类型 + 必返字段 + 抽取 modelUsageList**
 
   **What to do**:
   - `src/api/types.ts`:
@@ -614,7 +614,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 6. **ConfigManager 抽取 — 共享配置访问层**
+- [x] 6. **ConfigManager 抽取 — 共享配置访问层**
 
   **What to do**:
   - 创建 `src/config/configManager.ts`，封装所有 `zhipu.*` 配置的读写，消除 extension.ts 与 webview.ts 的重复读取（Metis 标注重复 6+ 次）：
@@ -695,7 +695,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 7. **历史存储层实现 — globalStorageUri JSONL + 降采样 + 容量保护**
+- [x] 7. **历史存储层实现 — globalStorageUri JSONL + 降采样 + 容量保护**
 
   **What to do**:
   - 实现 T1 定义的 `HistoryStore` 接口（基于 `vscode.workspace.fs` + `globalStorageUri`）：
@@ -792,7 +792,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 8. **UsageService 抽取 — 统一数据获取 + 缓存 + 历史采样写入**
+- [x] 8. **UsageService 抽取 — 统一数据获取 + 缓存 + 历史采样写入**
 
   **What to do**:
   - 创建 `src/services/usageService.ts`，封装当前散落在 extension.ts（状态栏刷新）与 webview.ts（查询按钮）的重复数据获取逻辑：
@@ -884,7 +884,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 9. **client.ts 健壮性增强 — 错误分类 + 429 识别 + 有限重试 + mcpTotal 验证**
+- [x] 9. **client.ts 健壮性增强 — 错误分类 + 429 识别 + 有限重试 + mcpTotal 验证**
 
   **What to do**:
   - `src/api/client.ts`:
@@ -981,7 +981,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 10. **KeyManager 抽取 — 从 webview.ts 剥离 Key CRUD 逻辑**
+- [x] 10. **KeyManager 抽取 — 从 webview.ts 剥离 Key CRUD 逻辑**
 
   **What to do**:
   - 创建 `src/services/keyManager.ts`，从 `webview.ts:84-114` 抽出 Key 增删改查逻辑（Metis 标注"配置 CRUD 应属独立模块"）：
@@ -1055,7 +1055,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 11. **webview.ts 拆分 — WebviewManager + HtmlTemplateBuilder（前端 JS 保持内联）**
+- [x] 11. **webview.ts 拆分 — WebviewManager + HtmlTemplateBuilder（前端 JS 保持内联）**
 
   **What to do**:
   - 将 `webview.ts`（703 行）拆分为两个职责清晰的模块，**目标 < 400 行**（Metis 验收线）：

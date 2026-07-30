@@ -1,203 +1,60 @@
 /**
- * 统一Webview面板
+ * Webview HTML 模板构建器（从 webview.ts 剥离）
  *
- * 合并了API Key管理和用量数据展示：
- * - 顶部：多API Key输入管理（添加/删除/切换）
- * - 点击"查询"按钮后，下方显示该Key的完整额度信息（圆形进度环+数据卡片）
+ * 职责：生成 Webview 面板的完整 HTML 字符串（含内联 CSS + 内联 JS）。
+ * 纯函数模块，无 vscode 依赖，无状态，输入固定（PLAN_COMMON 常量）→ 输出 HTML。
  *
- * 安全设计：
- * - API Key 不暴露到 HTML/JS 中，查询时仅传 name 到扩展侧，由扩展侧查找 Key 发起请求
- * - 使用 data-* 属性 + 事件委托替代内联 onclick，防止 XSS
- * - 按 name 定位 DOM 一律走 dataset.name 遍历比对，杜绝 CSS 选择器注入与 id 拼接问题
- * - 增量 DOM 更新替代全量重建，查询结果不丢失
+ * 安全不变量（v0.5.0 加固，迁移自 webview.ts，勿破坏）：
+ *   1. API Key 永不进 HTML（本模块完全不接触明文 Key）
+ *   2. 禁止内联 onclick：前端 JS 用 data-action + 事件委托（见 buildScript）
+ *   3. escapeHtml（前端 esc 函数）用于所有拼进 HTML 的用户输入
+ *   4. dataset.name 遍历定位 DOM，杜绝选择器字符串拼接
+ *   5. 查询只传 name（前端 queryKey 消息只发 name）
+ *   6. enableScripts:true，无 CSP nonce（由 WebviewManager 创建面板时设置）
+ *
+ * 前端 JS 保持单文件内联：buildScript() 返回单一字符串，
+ * 嵌入 <script> 标签内，禁止拆为多文件（无构建工具约束）。
  */
 
-import * as vscode from 'vscode';
-import { fetchUsageData } from '../api/client';
-import type { UsageData, ApiKeyItem } from '../api/types';
 import { PLAN_COMMON } from '../api/plans';
 
-/** 查询缓存项 */
-interface CacheEntry {
-    data: UsageData;
-    timestamp: number;
-}
+/** 环形进度条半径（与前端 SVG r=68 对齐） */
+const RING_RADIUS = 68;
+/** 环形进度条周长（2πr），注入前端供 stroke-dasharray 使用 */
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-const CACHE_TTL_MS = 30_000; // 30秒缓存
-
-export class WebviewManager {
-    private panel: vscode.WebviewPanel | undefined;
-    private queryCache = new Map<string, CacheEntry>();
-
-    /**
-     * 显示面板（无需传入data，面板自行管理查询）
-     */
-    show(): void {
-        if (this.panel) {
-            this.panel.reveal(vscode.ViewColumn.One);
-            return;
-        }
-
-        this.panel = vscode.window.createWebviewPanel(
-            'zhipuUsage',
-            '智谱用量监控',
-            vscode.ViewColumn.One,
-            { enableScripts: true }
-        );
-
-        this.panel.webview.html = this.getHtml();
-
-        // 处理Webview消息
-        this.panel.webview.onDidReceiveMessage(async (msg) => {
-            switch (msg.command) {
-                case 'addKey':
-                    await this.handleAddKey(msg.name, msg.key);
-                    break;
-                case 'removeKey':
-                    await this.handleRemoveKey(msg.name);
-                    break;
-                case 'queryKey':
-                    // 安全：Webview 只传 name，由扩展侧的 handleQueryKey 查找 Key
-                    await this.handleQueryKey(msg.name);
-                    break;
-                case 'setActive':
-                    await this.handleSetActive(msg.name);
-                    break;
-                case 'requestKeyList':
-                    // 前端加载完成后主动请求一次 Key 列表(替代服务端预渲染，消除重复逻辑)
-                    this.sendKeyList();
-                    break;
-            }
-        });
-
-        this.panel.onDidDispose(() => {
-            this.panel = undefined;
-        });
-    }
-
-    isVisible(): boolean {
-        return this.panel?.visible ?? false;
-    }
-
-    // ========== 消息处理 ==========
-
-    private async handleAddKey(name: string, key: string): Promise<void> {
-        if (!name || !key) {
-            this.post({ command: 'toast', type: 'error', text: '名称和Key不能为空' });
-            return;
-        }
-        const config = vscode.workspace.getConfiguration('zhipu');
-        const keys = [...(config.get<ApiKeyItem[]>('apiKeys') || [])];
-        if (keys.some(k => k.name === name)) {
-            this.post({ command: 'toast', type: 'error', text: `"${name}" 已存在` });
-            return;
-        }
-        keys.push({ name, key });
-        await config.update('apiKeys', keys, vscode.ConfigurationTarget.Global);
-        if (keys.length === 1) {
-            await config.update('activeKeyName', name, vscode.ConfigurationTarget.Global);
-        }
-        this.sendKeyList();
-        this.post({ command: 'toast', type: 'success', text: `已添加 "${name}"` });
-    }
-
-    private async handleRemoveKey(name: string): Promise<void> {
-        const config = vscode.workspace.getConfiguration('zhipu');
-        const keys = (config.get<ApiKeyItem[]>('apiKeys') || []).filter(k => k.name !== name);
-        await config.update('apiKeys', keys, vscode.ConfigurationTarget.Global);
-        const activeName = config.get<string>('activeKeyName', '');
-        if (activeName === name) {
-            await config.update('activeKeyName', keys[0]?.name || '', vscode.ConfigurationTarget.Global);
-        }
-        this.queryCache.delete(name);
-        this.sendKeyList();
-    }
-
-    /**
-     * 安全版查询：仅接收 name，由扩展侧查找 Key
-     */
-    private async handleQueryKey(name: string): Promise<void> {
-        // 检查缓存
-        const cached = this.queryCache.get(name);
-        if (cached && (Date.now() - cached.timestamp) < CACHE_TTL_MS) {
-            this.post({ command: 'queryResult', name, data: cached.data });
-            return;
-        }
-
-        // 根据 name 查找 API Key
-        const keys = this.getKeys();
-        const keyItem = keys.find(k => k.name === name);
-        if (!keyItem) {
-            this.post({ command: 'queryError', name, text: `未找到 Key "${name}"` });
-            return;
-        }
-
-        this.post({ command: 'queryStart', name });
-        try {
-            const data = await fetchUsageData(keyItem.key);
-            // 写入缓存
-            this.queryCache.set(name, { data, timestamp: Date.now() });
-            this.post({ command: 'queryResult', name, data });
-        } catch (err) {
-            const msg = err instanceof Error ? err.message : '查询失败';
-            this.post({ command: 'queryError', name, text: msg });
-        }
-    }
-
-    private async handleSetActive(name: string): Promise<void> {
-        const config = vscode.workspace.getConfiguration('zhipu');
-        await config.update('activeKeyName', name, vscode.ConfigurationTarget.Global);
-        this.sendKeyList();
-        vscode.commands.executeCommand('zhipu.refreshUsage');
-    }
-
-    private post(msg: Record<string, unknown>): void {
-        this.panel?.webview.postMessage(msg);
-    }
-
-    /**
-     * 增量更新：通过消息发送 Key 列表数据，由 Webview 侧渲染
-     * 前端只接收 { name, maskedKey, isActive }，API Key 永不进入 Webview
-     */
-    private sendKeyList(): void {
-        const keys = this.getKeys();
-        const activeName = this.getActiveName();
-        const safeKeys = keys.map(k => ({
-            name: k.name,
-            maskedKey: this.maskKey(k.key),
-            isActive: k.name === activeName
-        }));
-        this.post({ command: 'updateKeyList', keys: safeKeys });
-    }
-
-    // ========== 数据读取 ==========
-
-    private getKeys(): ApiKeyItem[] {
-        return vscode.workspace.getConfiguration('zhipu').get<ApiKeyItem[]>('apiKeys') || [];
-    }
-
-    private getActiveName(): string {
-        return vscode.workspace.getConfiguration('zhipu').get<string>('activeKeyName', '');
-    }
-
-    private maskKey(key: string): string {
-        const parts = key.split('.');
-        if (parts.length !== 2) return '********';
-        return `${parts[0].slice(0, 4)}...${parts[1].slice(-4)}`;
-    }
-
-    // ========== HTML生成 ==========
-
-    private getHtml(): string {
-        const circumference = 2 * Math.PI * 68;
-
-        return /*html*/`<!DOCTYPE html>
+/**
+ * 构建完整的 Webview HTML 文档。
+ *
+ * 组装顺序：DOCTYPE + head(含内联 CSS) + body(含结构 + 内联 JS)。
+ * 所有资源内联，无外部依赖（符合"禁止构建工具/CDN"约束）。
+ */
+export function buildHtml(): string {
+    return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智谱用量监控</title>
     <style>
+${buildStyles()}
+    </style>
+</head>
+<body>
+${buildBody()}
+    <script>
+${buildScript()}
+    </script>
+</body>
+</html>`;
+}
+
+/**
+ * 构建内联 CSS（毛玻璃 + 动画 + 响应式 grid）。
+ * 返回不带 <style> 标签的纯 CSS 文本（由 buildHtml 包裹）。
+ */
+function buildStyles(): string {
+    return `
         :root {
             --primary: var(--vscode-focusBorder, #007acc);
             --bg: var(--vscode-editor-background);
@@ -236,84 +93,49 @@ export class WebviewManager {
             filter: blur(80px);
         }
 
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-        }
+        .container { max-width: 800px; margin: 0 auto; }
 
         /* 顶部标题区 */
-        .header {
-            text-align: center;
-            margin-bottom: 48px;
-            animation: fadeInDown 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-        }
+        .header { text-align: center; margin-bottom: 48px; animation: fadeInDown 0.8s cubic-bezier(0.16, 1, 0.3, 1); }
         .header h1 {
-            font-size: 32px;
-            font-weight: 800;
-            letter-spacing: -1px;
-            margin-bottom: 12px;
+            font-size: 32px; font-weight: 800; letter-spacing: -1px; margin-bottom: 12px;
             background: linear-gradient(135deg, var(--fg) 30%, #a0a0a0 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
         }
-        .header p {
-            font-size: 15px;
-            opacity: 0.5;
-            font-weight: 400;
-        }
+        .header p { font-size: 15px; opacity: 0.5; font-weight: 400; }
 
         /* 毛玻璃控制卡片 */
         .glass-card {
             background: var(--glass-bg);
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
+            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
             border: 1px solid var(--glass-border);
             border-radius: var(--card-radius);
             box-shadow: var(--glass-shadow);
-            padding: 24px;
-            margin-bottom: 32px;
+            padding: 24px; margin-bottom: 32px;
             transition: transform 0.3s ease, box-shadow 0.3s ease;
         }
         .glass-card:hover { border-color: rgba(255, 255, 255, 0.15); }
 
-        .input-group {
-            display: grid;
-            grid-template-columns: 1fr 2fr auto;
-            gap: 12px;
-            align-items: center;
-        }
+        .input-group { display: grid; grid-template-columns: 1fr 2fr auto; gap: 12px; align-items: center; }
 
         input {
-            width: 100%;
-            padding: 12px 16px;
+            width: 100%; padding: 12px 16px;
             background: rgba(0, 0, 0, 0.2);
             border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 10px;
-            color: #fff;
-            font-size: 14px;
-            transition: all 0.2s;
-            font-family: inherit;
+            border-radius: 10px; color: #fff; font-size: 14px;
+            transition: all 0.2s; font-family: inherit;
         }
         input:focus {
-            outline: none;
-            border-color: var(--primary);
+            outline: none; border-color: var(--primary);
             background: rgba(0, 0, 0, 0.35);
             box-shadow: 0 0 0 3px rgba(var(--vscode-focusBorder), 0.1);
         }
 
         /* 按钮美化 */
         .btn {
-            padding: 10px 20px;
-            border-radius: 10px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-            border: none;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
+            padding: 10px 20px; border-radius: 10px; font-size: 14px; font-weight: 600;
+            cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            border: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
         }
         .btn:active { transform: scale(0.96); }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -322,9 +144,7 @@ export class WebviewManager {
 
         /* Key 列表行 */
         .key-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
+            display: flex; justify-content: space-between; align-items: center;
             padding: 18px 24px;
             background: var(--glass-bg);
             backdrop-filter: blur(12px);
@@ -341,11 +161,9 @@ export class WebviewManager {
 
         /* 看板设计 */
         .dashboard {
-            margin-top: 24px;
-            padding: 28px;
+            margin-top: 24px; padding: 28px;
             background: rgba(0, 0, 0, 0.2);
-            border-radius: 20px;
-            border: 1px solid var(--glass-border);
+            border-radius: 20px; border: 1px solid var(--glass-border);
             animation: expandIn 0.5s cubic-bezier(0.16, 1, 0.3, 1);
         }
         .dash-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; }
@@ -355,8 +173,7 @@ export class WebviewManager {
 
         /* 套餐详情卡片 */
         .plan-card {
-            margin-bottom: 28px;
-            padding: 20px;
+            margin-bottom: 28px; padding: 20px;
             background: rgba(var(--vscode-focusBorder), 0.05);
             border: 1px solid rgba(var(--vscode-focusBorder), 0.2);
             border-radius: 14px;
@@ -389,20 +206,13 @@ export class WebviewManager {
         .cd-val { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
         .cd-sub { font-size: 12px; opacity: 0.4; }
         .timer-pill {
-            margin-top: 14px;
-            padding: 10px 16px;
+            margin-top: 14px; padding: 10px 16px;
             background: rgba(var(--vscode-focusBorder), 0.1);
             border: 1px solid rgba(var(--vscode-focusBorder), 0.2);
-            border-radius: 12px;
-            display: inline-block;
+            border-radius: 12px; display: inline-block;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
         }
-        .timer-value {
-            font-size: 22px;
-            font-weight: 800;
-            color: var(--primary);
-            letter-spacing: -0.5px;
-        }
+        .timer-value { font-size: 22px; font-weight: 800; color: var(--primary); letter-spacing: -0.5px; }
         .progress-track { width: 100%; height: 5px; background: rgba(255,255,255,0.05); border-radius: 10px; margin-top: 14px; overflow: hidden; }
         .progress-bar { height: 100%; border-radius: 10px; transition: width 1.2s cubic-bezier(0.16, 1, 0.3, 1); }
 
@@ -428,10 +238,15 @@ export class WebviewManager {
         @keyframes expandIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 20px); } to { opacity: 1; transform: translate(-50%, 0); } }
-    </style>
-</head>
-<body>
-    <div class="mesh-bg"></div>
+`;
+}
+
+/**
+ * 构建 body 结构（标题 + 输入卡片 + keyList 容器 + footer）。
+ * 返回不带 <body> 标签的 HTML 片段（由 buildHtml 包裹）。
+ */
+function buildBody(): string {
+    return `    <div class="mesh-bg"></div>
     <div class="container">
         <div class="header">
             <h1>✨ 智谱用量中心</h1>
@@ -450,17 +265,30 @@ export class WebviewManager {
         <div style="text-align: center; opacity: 0.15; font-size: 11px; margin-top: 60px;">
             ZHIPU USAGE MONITOR · DESIGNED BY ANTIGRAVITY 🐾
         </div>
-    </div>
-    <script>
+    </div>`;
+}
+
+/**
+ * 构建内联前端 JS（单文件内联，禁止拆为多文件）。
+ *
+ * ⚠️ 安全约束（迁移自 webview.ts，勿破坏）：
+ *   - 事件委托：#keyList click 监听用 e.target.closest('[data-action]')，禁止内联 onclick
+ *   - 按 name 定位 DOM：dataset.name 遍历（findKeyRow/findResultArea），禁止选择器字符串拼接
+ *   - escapeHtml：esc() 函数用于所有拼进 HTML 的用户输入
+ *   - 查询只传 name：queryKey 消息只发 {command, name}，不发明文 key
+ *
+ * 返回不带 <script> 标签的纯 JS 文本（由 buildHtml 包裹）。
+ */
+function buildScript(): string {
+    // 注入常量到前端作用域（套餐共享规则，单一事实源 plans.ts）
+    const planCommonLiteral = JSON.stringify(PLAN_COMMON);
+    const circumferenceLiteral = RING_CIRCUMFERENCE.toFixed(2);
+
+    return `
         const vscode = acquireVsCodeApi();
-        const CIRC = ${circumference.toFixed(2)};
+        const CIRC = ${circumferenceLiteral};
         // 套餐共享规则(由扩展侧 plans.ts 知识库同步，保持单一事实源)
-        const PLAN_COMMON = {
-            models: ${JSON.stringify(PLAN_COMMON.models)},
-            highTierMultiplier: ${JSON.stringify(PLAN_COMMON.highTierMultiplier)},
-            usageMechanism: ${JSON.stringify(PLAN_COMMON.usageMechanism)},
-            monthlyValueNote: ${JSON.stringify(PLAN_COMMON.monthlyValueNote)}
-        };
+        const PLAN_COMMON = ${planCommonLiteral};
 
         // ===== 安全：事件委托代替内联 onclick =====
         document.getElementById('btnAdd').addEventListener('click', addKey);
@@ -691,13 +519,5 @@ export class WebviewManager {
 
         // ===== 初始化：主动请求 Key 列表(替代服务端预渲染，单一渲染路径) =====
         vscode.postMessage({ command: 'requestKeyList' });
-    </script>
-</body>
-</html>`;
-    }
-
-
-    dispose(): void {
-        this.panel?.dispose();
-    }
+`;
 }

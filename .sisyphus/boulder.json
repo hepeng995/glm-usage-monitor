@@ -8,7 +8,7 @@
       "plan_name": "optimize-and-beautify",
       "status": "active",
       "started_at": "2026-07-30T16:20:19.115Z",
-      "updated_at": "2026-07-30T16:20:19.115Z",
+      "updated_at": "2026-07-30T16:57:05.910Z",
       "session_ids": [
         "ses_04c555e49ffeSjXrfx48VNE10b"
       ],
@@ -16,13 +16,79 @@
         "ses_04c555e49ffeSjXrfx48VNE10b": "direct"
       },
       "agent": "atlas",
-      "task_sessions": {}
+      "task_sessions": {
+        "todo:1": {
+          "task_key": "todo:1",
+          "task_label": "1",
+          "task_title": "**架构决策落地 — 历史存储层抽象 + 采样/降采样策略固化**",
+          "session_id": "ses_04c278aadffelzQMcxr1xSiJVs",
+          "agent": "Sisyphus-Junior",
+          "category": "deep",
+          "started_at": "2026-07-30T16:24:37.868Z",
+          "status": "completed",
+          "updated_at": "2026-07-30T16:36:20.277Z",
+          "ended_at": "2026-07-30T16:36:20.276Z",
+          "elapsed_ms": 702408
+        },
+        "todo:5": {
+          "task_key": "todo:5",
+          "task_label": "5",
+          "task_title": "**types.ts 收紧 — 联合类型 + 必返字段 + 抽取 modelUsageList**",
+          "session_id": "ses_04c1d3400ffeZZm8wJ8CM7kuUo",
+          "agent": "Sisyphus-Junior",
+          "category": "quick",
+          "updated_at": "2026-07-30T16:39:09.362Z",
+          "started_at": "2026-07-30T16:38:15.429Z",
+          "status": "completed",
+          "ended_at": "2026-07-30T16:39:09.362Z",
+          "elapsed_ms": 53933
+        },
+        "todo:6": {
+          "task_key": "todo:6",
+          "task_label": "6",
+          "task_title": "**ConfigManager 抽取 — 共享配置访问层**",
+          "session_id": "ses_04c1a5da0ffe1OzJZb8XoiGkDk",
+          "agent": "Sisyphus-Junior",
+          "category": "quick",
+          "updated_at": "2026-07-30T16:45:11.019Z",
+          "started_at": "2026-07-30T16:41:39.662Z",
+          "status": "completed",
+          "ended_at": "2026-07-30T16:45:11.019Z",
+          "elapsed_ms": 211357
+        },
+        "todo:8": {
+          "task_key": "todo:8",
+          "task_label": "8",
+          "task_title": "**UsageService 抽取 — 统一数据获取 + 缓存 + 历史采样写入**",
+          "session_id": "ses_04c152250ffedC18qySK7T4hYh",
+          "agent": "Sisyphus-Junior",
+          "category": "deep",
+          "updated_at": "2026-07-30T16:48:47.279Z",
+          "started_at": "2026-07-30T16:48:12.929Z",
+          "status": "completed",
+          "ended_at": "2026-07-30T16:48:47.279Z",
+          "elapsed_ms": 34350
+        },
+        "todo:11": {
+          "task_key": "todo:11",
+          "task_label": "11",
+          "task_title": "**webview.ts 拆分 — WebviewManager + HtmlTemplateBuilder（前端 JS 保持内联）**",
+          "session_id": "ses_04c118184ffeKRq3PkhBG6SENp",
+          "agent": "Sisyphus-Junior",
+          "category": "deep",
+          "updated_at": "2026-07-30T16:57:05.910Z",
+          "started_at": "2026-07-30T16:55:57.392Z",
+          "status": "completed",
+          "ended_at": "2026-07-30T16:57:05.910Z",
+          "elapsed_ms": 68518
+        }
+      }
     }
   },
   "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
   "started_at": "2026-07-30T16:20:19.115Z",
   "status": "active",
-  "updated_at": "2026-07-30T16:20:19.115Z",
+  "updated_at": "2026-07-30T16:57:05.910Z",
   "session_ids": [
     "ses_04c555e49ffeSjXrfx48VNE10b"
   ],
@@ -30,6 +96,72 @@
     "ses_04c555e49ffeSjXrfx48VNE10b": "direct"
   },
   "plan_name": "optimize-and-beautify",
-  "task_sessions": {},
+  "task_sessions": {
+    "todo:1": {
+      "task_key": "todo:1",
+      "task_label": "1",
+      "task_title": "**架构决策落地 — 历史存储层抽象 + 采样/降采样策略固化**",
+      "session_id": "ses_04c278aadffelzQMcxr1xSiJVs",
+      "agent": "Sisyphus-Junior",
+      "category": "deep",
+      "started_at": "2026-07-30T16:24:37.868Z",
+      "status": "completed",
+      "updated_at": "2026-07-30T16:36:20.277Z",
+      "ended_at": "2026-07-30T16:36:20.276Z",
+      "elapsed_ms": 702408
+    },
+    "todo:5": {
+      "task_key": "todo:5",
+      "task_label": "5",
+      "task_title": "**types.ts 收紧 — 联合类型 + 必返字段 + 抽取 modelUsageList**",
+      "session_id": "ses_04c1d3400ffeZZm8wJ8CM7kuUo",
+      "agent": "Sisyphus-Junior",
+      "category": "quick",
+      "updated_at": "2026-07-30T16:39:09.362Z",
+      "started_at": "2026-07-30T16:38:15.429Z",
+      "status": "completed",
+      "ended_at": "2026-07-30T16:39:09.362Z",
+      "elapsed_ms": 53933
+    },
+    "todo:6": {
+      "task_key": "todo:6",
+      "task_label": "6",
+      "task_title": "**ConfigManager 抽取 — 共享配置访问层**",
+      "session_id": "ses_04c1a5da0ffe1OzJZb8XoiGkDk",
+      "agent": "Sisyphus-Junior",
+      "category": "quick",
+      "updated_at": "2026-07-30T16:45:11.019Z",
+      "started_at": "2026-07-30T16:41:39.662Z",
+      "status": "completed",
+      "ended_at": "2026-07-30T16:45:11.019Z",
+      "elapsed_ms": 211357
+    },
+    "todo:8": {
+      "task_key": "todo:8",
+      "task_label": "8",
+      "task_title": "**UsageService 抽取 — 统一数据获取 + 缓存 + 历史采样写入**",
+      "session_id": "ses_04c152250ffedC18qySK7T4hYh",
+      "agent": "Sisyphus-Junior",
+      "category": "deep",
+      "updated_at": "2026-07-30T16:48:47.279Z",
+      "started_at": "2026-07-30T16:48:12.929Z",
+      "status": "completed",
+      "ended_at": "2026-07-30T16:48:47.279Z",
+      "elapsed_ms": 34350
+    },
+    "todo:11": {
+      "task_key": "todo:11",
+      "task_label": "11",
+      "task_title": "**webview.ts 拆分 — WebviewManager + HtmlTemplateBuilder（前端 JS 保持内联）**",
+      "session_id": "ses_04c118184ffeKRq3PkhBG6SENp",
+      "agent": "Sisyphus-Junior",
+      "category": "deep",
+      "updated_at": "2026-07-30T16:57:05.910Z",
+      "started_at": "2026-07-30T16:55:57.392Z",
+      "status": "completed",
+      "ended_at": "2026-07-30T16:57:05.910Z",
+      "elapsed_ms": 68518
+    }
+  },
   "agent": "atlas"
 }
