@@ -292,6 +292,56 @@ function buildStyles(): string {
         @keyframes expandIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 20px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+        /* 全局汇总区块（T16 多 Key 汇总） */
+        .summary-section {
+            margin-bottom: 32px; padding: 24px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--card-radius);
+            box-shadow: var(--glass-shadow);
+            animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .summary-header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 20px;
+        }
+        .summary-header h3 { font-size: 18px; font-weight: 700; }
+        .summary-stats {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 14px;
+        }
+        .summary-cell {
+            padding: 16px; background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            border-radius: 12px;
+        }
+        .summary-cell.full { grid-column: 1 / -1; }
+        .summary-cell.alert {
+            background: rgba(248, 81, 73, 0.08);
+            border-color: rgba(248, 81, 73, 0.3);
+        }
+        .summary-cell .cd-label { font-size: 11px; font-weight: 700; opacity: 0.4; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+        .summary-cell .cd-val { font-size: 20px; font-weight: 700; }
+        .summary-cell .cd-sub { font-size: 12px; opacity: 0.5; margin-top: 4px; }
+        .summary-cell .status-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; font-weight: 600; }
+        .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+        /* 预测区块（T15-UI） */
+        .prediction-area { margin-top: 20px; }
+        .prediction-card {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+            padding: 14px 20px;
+            background: rgba(219, 171, 9, 0.06);
+            border: 1px solid rgba(219, 171, 9, 0.25);
+            border-radius: 12px;
+            animation: expandIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .prediction-eta { font-size: 15px; font-weight: 700; }
+        .prediction-conf { font-size: 11px; opacity: 0.55; font-weight: 600; }
+        .prediction-warn { font-size: 11px; opacity: 0.7; color: var(--warning); margin-left: auto; font-weight: 600; }
+        .muted { opacity: 0.5; font-size: 13px; }
 `;
 }
 
@@ -315,6 +365,13 @@ function buildBody(): string {
             <div class="card-actions">
                 <button class="btn btn-secondary" id="btnExport">📥 导出数据</button>
             </div>
+        </div>
+        <div id="summarySection" class="summary-section" style="display:none;">
+            <div class="summary-header">
+                <h3>📊 全局汇总</h3>
+                <button class="btn btn-secondary" id="btnRefreshAll">🔄 刷新所有</button>
+            </div>
+            <div id="summaryStats" class="summary-stats"></div>
         </div>
         <div id="keyList">
             <div class="empty-state">加载中...</div>
@@ -358,6 +415,10 @@ function buildScript(): string {
         document.getElementById('btnExport').addEventListener('click', function() {
             vscode.postMessage({ command: 'exportRequest' });
         });
+        var btnRefreshAll = document.getElementById('btnRefreshAll');
+        if (btnRefreshAll) {
+            btnRefreshAll.addEventListener('click', refreshAll);
+        }
         document.getElementById('iKey').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') addKey();
         });
@@ -422,6 +483,95 @@ function buildScript(): string {
             document.body.appendChild(el);
             setTimeout(function() { el.remove(); }, 3000);
         }
+
+        // ===== T16: 多 Key 全局汇总 =====
+        function refreshAll() {
+            var btn = document.getElementById('btnRefreshAll');
+            var section = document.getElementById('summarySection');
+            var stats = document.getElementById('summaryStats');
+            if (!btn || !section || !stats) return;
+            if (btn.disabled) return;
+            btn.disabled = true;
+            btn.textContent = '⏳ 查询中...';
+            section.style.display = 'block';
+            stats.innerHTML = '<div class="summary-cell full"><div class="result-loading"><div class="spinner"></div>正在并发查询所有 Key...</div></div>';
+            vscode.postMessage({ command: 'refreshAll' });
+        }
+
+        function renderSummary(s) {
+            var section = document.getElementById('summarySection');
+            var stats = document.getElementById('summaryStats');
+            var btn = document.getElementById('btnRefreshAll');
+            if (!section || !stats) return;
+            section.style.display = 'block';
+            if (btn) { btn.disabled = false; btn.textContent = '🔄 刷新所有'; }
+
+            // 状态分布：online + offline = total
+            var online = s.onlineCount || 0;
+            var offline = s.offlineCount || 0;
+            var total = online + offline;
+
+            // 状态色块统计（按各 Key 的 5h 最大百分比归类）
+            var green = s.greenCount || 0;
+            var yellow = s.yellowCount || 0;
+            var red = s.redCount || 0;
+
+            var html = '';
+            // Key 总数 + 状态
+            html += '<div class="summary-cell">';
+            html += '<div class="cd-label">🔑 Key 总数</div>';
+            html += '<div class="cd-val">' + total + '</div>';
+            html += '<div class="cd-sub">' + online + ' 在线 · ' + offline + ' 离线</div>';
+            html += '</div>';
+
+            // 状态分布
+            html += '<div class="summary-cell">';
+            html += '<div class="cd-label">📈 状态分布</div>';
+            html += '<div class="status-row">';
+            if (green > 0) html += '<span><span class="status-dot" style="background:#2ea043"></span>🟢 ' + green + '</span>';
+            if (yellow > 0) html += '<span><span class="status-dot" style="background:#dbab09"></span>🟡 ' + yellow + '</span>';
+            if (red > 0) html += '<span><span class="status-dot" style="background:#f85149"></span>🔴 ' + red + '</span>';
+            if (green + yellow + red === 0) html += '<span class="cd-sub">暂无可用数据</span>';
+            html += '</div></div>';
+
+            // 聚合 Token 用量
+            if (s.totalUsed !== undefined && s.totalLimit !== undefined && s.totalLimit > 0) {
+                var aggPct = Math.round((s.totalUsed / s.totalLimit) * 100);
+                var aggColor = getColorInfo(aggPct).hex;
+                html += '<div class="summary-cell">';
+                html += '<div class="cd-label">💰 聚合 Token</div>';
+                html += '<div class="cd-val" style="color:' + aggColor + '">' + aggPct + '%</div>';
+                html += '<div class="cd-sub">' + fmt(s.totalUsed) + ' / ' + fmt(s.totalLimit) + '</div>';
+                html += '<div class="progress-track"><div class="progress-bar" data-width="' + aggPct + '%" style="width:0; background:' + aggColor + '"></div></div>';
+                html += '</div>';
+            }
+
+            // 最紧张 Key（红色高亮）
+            if (s.hottestName) {
+                var hotPct = Math.round(s.hottestPct || 0);
+                var hotColor = getColorInfo(hotPct).hex;
+                html += '<div class="summary-cell alert">';
+                html += '<div class="cd-label">🔥 最紧张 Key</div>';
+                html += '<div class="cd-val" style="color:' + hotColor + '">' + esc(s.hottestName) + '</div>';
+                html += '<div class="cd-sub">5h 配额 ' + hotPct + '%</div>';
+                html += '</div>';
+            }
+
+            // 部分失败提示
+            if (offline > 0) {
+                html += '<div class="summary-cell full">';
+                html += '<div class="cd-sub">⚠️ ' + offline + ' 个 Key 查询失败（显示为离线），请稍后重试</div>';
+                html += '</div>';
+            }
+
+            stats.innerHTML = html;
+            // 触发进度条动画
+            setTimeout(function() {
+                stats.querySelectorAll('.progress-bar').forEach(function(b) {
+                    if (b.dataset.width) b.style.width = b.dataset.width;
+                });
+            }, 50);
+        }
         function esc(s) {
             var d = document.createElement('div');
             d.textContent = s;
@@ -450,6 +600,11 @@ function buildScript(): string {
         //   - 多 Key：按 group 分组（无 group 归"默认"），每组渲染可折叠 group-header
         function renderKeyList(keys) {
             var container = document.getElementById('keyList');
+            // T16: 多 Key（≥2）时显示全局汇总区块（含"刷新所有"按钮）
+            var summarySection = document.getElementById('summarySection');
+            if (summarySection) {
+                summarySection.style.display = (keys && keys.length >= 2) ? 'block' : 'none';
+            }
             if (!keys || keys.length === 0) {
                 container.innerHTML = '<div class="empty-state">暂无 API Key，请在上方添加 ✨</div>';
                 return;
@@ -598,7 +753,10 @@ function buildScript(): string {
             }
             html += '<div class="card-cell"><div class="cd-label">🤖 模型调用 (24h)</div><div class="cd-val">' + fmt(d.modelCallCount) + '</div><div class="cd-sub">消耗 Token: ' + fmt(d.modelTokensUsage) + '</div></div>';
             html += '<div class="card-cell"><div class="cd-label">🔍 工具调用 (24h)</div><div class="cd-val">' + fmt((d.networkSearchCount || 0) + (d.webReadCount || 0)) + '</div><div class="cd-sub">搜索 ' + fmt(d.networkSearchCount) + ' | 抓取 ' + fmt(d.webReadCount) + '</div></div>';
-            html += '</div></div>';
+            html += '</div>';
+            // T15-UI: 预测区块占位（查询渲染后由 queryResult handler 发 requestPrediction，收到 predictionResult 填充）
+            html += '<div class="prediction-area"><span class="muted">📊 预测加载中...</span></div>';
+            html += '</div>';
             return { html: html };
         }
 
@@ -630,6 +788,8 @@ function buildScript(): string {
                             if (b.dataset.width) b.style.width = b.dataset.width;
                         });
                     }, 50);
+                    // T15-UI: 渲染完成后请求预测（基于历史采样点线性外推）
+                    vscode.postMessage({ command: 'requestPrediction', key: msg.name });
                 }
                 // 恢复查询按钮
                 restoreQueryBtn(msg.name);
@@ -641,6 +801,33 @@ function buildScript(): string {
                     el.style.maxHeight = '200px';
                 }
                 restoreQueryBtn(msg.name);
+            }
+            // T15-UI: 预测结果渲染（按 name 定位 result-area 内的 .prediction-area）
+            if (msg.command === 'predictionResult') {
+                var area = findResultArea(msg.name);
+                if (!area) return;
+                var pEl = area.querySelector('.prediction-area');
+                if (!pEl) return;
+                var p = msg.prediction;
+                if (p.kind === 'insufficient') {
+                    pEl.innerHTML = '<span class="muted">📊 数据不足（' + p.basedOnPoints + ' 点），暂无预测</span>';
+                } else if (p.kind === 'noTrend') {
+                    pEl.innerHTML = '<span class="muted">📊 用量平稳，暂无耗尽风险</span>';
+                } else {
+                    var hours = Math.floor(p.etaMs / 3600000);
+                    var mins = Math.floor((p.etaMs % 3600000) / 60000);
+                    var conf = p.confidence === 'low' ? '（低置信度）' : '';
+                    var timeStr = hours > 0 ? (hours + 'h ' + mins + 'm') : (mins + 'm');
+                    pEl.innerHTML = '<div class="prediction-card">' +
+                        '<span class="prediction-eta">⏱ 约 ' + timeStr + ' 后达 100%</span>' +
+                        '<span class="prediction-conf">' + conf + '</span>' +
+                        '<span class="prediction-warn">⚠ 仅供参考</span>' +
+                        '</div>';
+                }
+            }
+            // T16: 汇总结果渲染
+            if (msg.command === 'summaryResult') {
+                renderSummary(msg.stats);
             }
             if (msg.command === 'toast') toast(msg.text, msg.type);
         });

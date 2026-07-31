@@ -1483,7 +1483,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 16. **多 Key 汇总视图 — 聚合看板**
+- [x] 16. **多 Key 汇总视图 — 聚合看板**
 
   **What to do**:
   - 在 Webview 顶部（Key 列表之上）加"汇总"区块，展示所有 Key 的聚合状态：

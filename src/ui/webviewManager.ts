@@ -26,6 +26,7 @@ import type { UsageService } from '../services/usageService';
 import type { KeyManager } from '../services/keyManager';
 import type { HistoryStore } from '../storage/historyStore';
 import type { Exporter } from '../services/exporter';
+import type { Predictor, Prediction } from '../services/predictor';
 import type { UsageData } from '../api/types';
 import { buildHtml } from './htmlTemplateBuilder';
 
@@ -39,7 +40,9 @@ export type WebviewMessage =
     | { command: 'queryKey'; name: string }
     | { command: 'setActive'; name: string }
     | { command: 'requestKeyList' }
-    | { command: 'exportRequest' };
+    | { command: 'exportRequest' }
+    | { command: 'refreshAll' }
+    | { command: 'requestPrediction'; key: string };
 
 /**
  * Extension → Webview 消息（postMessage 回前端的载荷）。
@@ -50,7 +53,31 @@ type ExtensionToWebviewMessage =
     | { command: 'queryStart'; name: string }
     | { command: 'queryResult'; name: string; data: UsageData }
     | { command: 'queryError'; name: string; text: string }
-    | { command: 'toast'; text: string; type: 'success' | 'error' };
+    | { command: 'toast'; text: string; type: 'success' | 'error' }
+    | { command: 'summaryResult'; stats: SummaryStats }
+    | { command: 'predictionResult'; name: string; prediction: Prediction };
+
+/** T16: 多 Key 全局汇总统计（推给前端，只含安全字段：name + maskedKey + 数值） */
+interface SummaryStats {
+    /** 在线 Key 数（查询成功） */
+    onlineCount: number;
+    /** 离线 Key 数（查询失败） */
+    offlineCount: number;
+    /** 5h 百分比 < 60 的 Key 数（绿） */
+    greenCount: number;
+    /** 60 ≤ 5h 百分比 < 85 的 Key 数（黄） */
+    yellowCount: number;
+    /** 5h 百分比 ≥ 85 的 Key 数（红） */
+    redCount: number;
+    /** 聚合 Token 已用量（所有在线 Key 之和） */
+    totalUsed: number;
+    /** 聚合 Token 总限额（所有在线 Key 之和） */
+    totalLimit: number;
+    /** 最紧张 Key 名称（5h 百分比最高） */
+    hottestName?: string;
+    /** 最紧张 Key 的 5h 百分比 */
+    hottestPct?: number;
+}
 
 /** 推给前端的 Key 列表项（无明文 key，安全） */
 interface SafeKeyItem {
@@ -70,6 +97,8 @@ export interface WebviewManagerDeps {
     historyStore: HistoryStore;
     /** 数据导出服务（T13，CSV/JSON 导出） */
     exporter: Exporter;
+    /** 用量预测服务（T15-UI，基于历史采样点线性外推） */
+    predictor: Predictor;
 }
 
 export class WebviewManager {
@@ -149,6 +178,14 @@ export class WebviewManager {
                 // 用户点击"导出数据"按钮 → 委托 Exporter.exportAll
                 await this.handleExport();
                 break;
+            case 'refreshAll':
+                // T16: 用户点击"刷新所有" → 并发查询所有 Key → 聚合统计推回前端
+                await this.handleRefreshAll();
+                break;
+            case 'requestPrediction':
+                // T15-UI: 前端渲染 dashboard 后请求预测 → 线性外推 ETA
+                await this.handlePrediction(msg.key);
+                break;
         }
     }
 
@@ -190,6 +227,48 @@ export class WebviewManager {
             // 用户取消时 error 为 undefined，不弹错误 toast（静默）
             this.post({ command: 'toast', type: 'error', text: result.error });
         }
+    }
+
+    /**
+     * T16: 多 Key 全局汇总。并发查询所有 Key → 聚合统计 → 推回前端。
+     */
+    private async handleRefreshAll(): Promise<void> {
+        const keys = this.deps.configManager.getApiKeys();
+        if (keys.length === 0) {
+            this.post({ command: 'toast', type: 'error', text: '未配置任何 API Key' });
+            return;
+        }
+        const results = await this.deps.usageService.fetchMulti(
+            keys.map(k => ({ name: k.name, apiKey: k.key }))
+        );
+        let online = 0, offline = 0, green = 0, yellow = 0, red = 0;
+        let totalUsed = 0, totalLimit = 0;
+        let hottestName: string | undefined;
+        let hottestPct = -1;
+        for (const [name, data] of results) {
+            if (!data) { offline++; continue; }
+            online++;
+            totalUsed += data.tokenUsed;
+            totalLimit += data.tokenTotal;
+            const pct = data.tokenPercentage;
+            if (pct >= 85) { red++; } else if (pct >= 60) { yellow++; } else { green++; }
+            if (pct > hottestPct) { hottestPct = pct; hottestName = name; }
+        }
+        this.post({
+            command: 'summaryResult',
+            stats: {
+                onlineCount: online, offlineCount: offline,
+                greenCount: green, yellowCount: yellow, redCount: red,
+                totalUsed, totalLimit,
+                hottestName, hottestPct: hottestPct >= 0 ? hottestPct : undefined
+            }
+        });
+    }
+
+    /** T15-UI: 用量预测。委托 Predictor.predict，推回前端。 */
+    private async handlePrediction(key: string): Promise<void> {
+        const prediction = await this.deps.predictor.predict(key, '5h');
+        this.post({ command: 'predictionResult', name: key, prediction });
     }
 
     /**
