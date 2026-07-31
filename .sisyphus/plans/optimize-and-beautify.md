@@ -1635,7 +1635,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 18. **模型维度柱状/饼图 — modelUsageList 可视化**
+- [x] 18. **模型维度柱状/饼图 — modelUsageList 可视化**
 
   **What to do**:
   - 在 Webview 用量看板加"模型调用分布"区块（依赖 T17 的 Chart.js）：
@@ -1701,7 +1701,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 19. **历史趋势折线图 — HistoryStore 数据 + Chart.js line**
+- [x] 19. **历史趋势折线图 — HistoryStore 数据 + Chart.js line**
 
   **What to do**:
   - 在 Webview 用量看板加"历史趋势"区块（依赖 T7 HistoryStore + T17 Chart.js）：

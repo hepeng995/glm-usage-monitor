@@ -27,7 +27,7 @@ import type { KeyManager } from '../services/keyManager';
 import type { HistoryStore } from '../storage/historyStore';
 import type { Exporter } from '../services/exporter';
 import type { Predictor, Prediction } from '../services/predictor';
-import type { UsageData } from '../api/types';
+import type { UsageData, UsageSnapshot } from '../api/types';
 import { buildHtml } from './htmlTemplateBuilder';
 
 /**
@@ -42,7 +42,8 @@ export type WebviewMessage =
     | { command: 'requestKeyList' }
     | { command: 'exportRequest' }
     | { command: 'refreshAll' }
-    | { command: 'requestPrediction'; key: string };
+    | { command: 'requestPrediction'; key: string }
+    | { command: 'requestHistory'; key: string; range: '24h' | '7d' };
 
 /**
  * Extension → Webview 消息（postMessage 回前端的载荷）。
@@ -55,7 +56,8 @@ type ExtensionToWebviewMessage =
     | { command: 'queryError'; name: string; text: string }
     | { command: 'toast'; text: string; type: 'success' | 'error' }
     | { command: 'summaryResult'; stats: SummaryStats }
-    | { command: 'predictionResult'; name: string; prediction: Prediction };
+    | { command: 'predictionResult'; name: string; prediction: Prediction }
+    | { command: 'historyResult'; name: string; points: UsageSnapshot[] };
 
 /** T16: 多 Key 全局汇总统计（推给前端，只含安全字段：name + maskedKey + 数值） */
 interface SummaryStats {
@@ -186,6 +188,9 @@ export class WebviewManager {
                 // T15-UI: 前端渲染 dashboard 后请求预测 → 线性外推 ETA
                 await this.handlePrediction(msg.key);
                 break;
+            case 'requestHistory':
+                await this.handleHistory(msg.key, msg.range);
+                break;
         }
     }
 
@@ -269,6 +274,14 @@ export class WebviewManager {
     private async handlePrediction(key: string): Promise<void> {
         const prediction = await this.deps.predictor.predict(key, '5h');
         this.post({ command: 'predictionResult', name: key, prediction });
+    }
+
+    /** T19: 历史趋势数据。 */
+    private async handleHistory(key: string, range: '24h' | '7d'): Promise<void> {
+        const now = Date.now();
+        const hours = range === '24h' ? 24 : 168;
+        const points = await this.deps.historyStore.read(key, { from: now - hours * 3600000, to: now });
+        this.post({ command: 'historyResult', name: key, points });
     }
 
     /**

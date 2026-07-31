@@ -342,6 +342,12 @@ function buildStyles(): string {
         .prediction-conf { font-size: 11px; opacity: 0.55; font-weight: 600; }
         .prediction-warn { font-size: 11px; opacity: 0.7; color: var(--warning); margin-left: auto; font-weight: 600; }
         .muted { opacity: 0.5; font-size: 13px; }
+.charts-section, .trend-section { margin-top: 20px; padding: 18px; background: var(--glass-bg); border: 1px solid var(--glass-border, rgba(255,255,255,0.1)); border-radius: 14px; }
+.chart-row { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+.chart-row canvas, .trend-section canvas { max-height: 220px; }
+.trend-controls { display: flex; gap: 8px; margin-bottom: 12px; }
+.btn-small { padding: 5px 12px; font-size: 12px; border-radius: 8px; cursor: pointer; }
+.btn-small.active { background: var(--primary); color: #fff; }
 `;
 }
 
@@ -410,6 +416,12 @@ function buildScript(): string {
         // 套餐共享规则(由扩展侧 plans.ts 知识库同步，保持单一事实源)
         const PLAN_COMMON = ${planCommonLiteral};
 
+        // T19: 图表注册表 + 趋势范围状态（每个 Key 一组 chart 实例，切换 Key / 重渲染前销毁避免泄漏）
+        var currentTrendRange = '24h';
+        var chartRegistry = {};
+        function destroyCharts(name) { (chartRegistry[name] || []).forEach(function(c) { try { c.destroy(); } catch(e) {} }); chartRegistry[name] = []; }
+        function regChart(name, chart) { if (!chartRegistry[name]) { chartRegistry[name] = []; } chartRegistry[name].push(chart); }
+
         // ===== 安全：事件委托代替内联 onclick =====
         document.getElementById('btnAdd').addEventListener('click', addKey);
         document.getElementById('btnExport').addEventListener('click', function() {
@@ -436,6 +448,19 @@ function buildScript(): string {
             if (action === 'toggleGroup') {
                 const group = btn.closest('.key-group');
                 if (group) group.classList.toggle('collapsed');
+                return;
+            }
+
+            // T19: 历史趋势范围切换（24h / 7d），重置 active 按钮后请求新数据
+            if (action === 'toggleRange') {
+                currentTrendRange = btn.dataset.range;
+                var trArea = btn.closest('.result-area');
+                var trOwner = trArea ? trArea.dataset.owner : null;
+                if (trOwner) {
+                    btn.parentElement.querySelectorAll('.trend-toggle').forEach(function(b) { b.classList.remove('active'); });
+                    btn.classList.add('active');
+                    vscode.postMessage({ command: 'requestHistory', key: trOwner, range: currentTrendRange });
+                }
                 return;
             }
 
@@ -755,6 +780,12 @@ function buildScript(): string {
             html += '<div class="card-cell"><div class="cd-label">🔍 工具调用 (24h)</div><div class="cd-val">' + fmt((d.networkSearchCount || 0) + (d.webReadCount || 0)) + '</div><div class="cd-sub">搜索 ' + fmt(d.networkSearchCount) + ' | 抓取 ' + fmt(d.webReadCount) + '</div></div>';
             html += '</div>';
             // T15-UI: 预测区块占位（查询渲染后由 queryResult handler 发 requestPrediction，收到 predictionResult 填充）
+            if (d.modelUsageList && d.modelUsageList.length > 0) {
+                html += '<div class="charts-section"><h4>📊 模型调用分布（24h）</h4><div class="chart-row"><div><canvas class="chart-model-bar"></canvas></div><div><canvas class="chart-model-pie"></canvas></div></div></div>';
+            } else {
+                html += '<div class="charts-section"><h4>📊 模型调用分布（24h）</h4><p class="muted">暂无模型调用数据</p></div>';
+            }
+            html += '<div class="trend-section"><h4>📈 历史趋势</h4><div class="trend-controls"><button class="btn btn-small trend-toggle active" data-action="toggleRange" data-range="24h">24小时</button><button class="btn btn-small trend-toggle" data-action="toggleRange" data-range="7d">7天</button></div><canvas class="chart-trend"></canvas></div>';
             html += '<div class="prediction-area"><span class="muted">📊 预测加载中...</span></div>';
             html += '</div>';
             return { html: html };
@@ -788,6 +819,18 @@ function buildScript(): string {
                             if (b.dataset.width) b.style.width = b.dataset.width;
                         });
                     }, 50);
+                    // T19: 渲染模型调用图表（柱状 + 饼图）+ 请求历史趋势
+                    destroyCharts(msg.name);
+                    setTimeout(function() {
+                        var cArea = findResultArea(msg.name);
+                        if (cArea && typeof Chart !== 'undefined' && msg.data.modelUsageList && msg.data.modelUsageList.length > 0) {
+                            var barC = cArea.querySelector('.chart-model-bar');
+                            if (barC) regChart(msg.name, new Chart(barC, { type: 'bar', data: { labels: msg.data.modelUsageList.map(function(m){return m.modelCode;}), datasets: [{ label: '调用次数', data: msg.data.modelUsageList.map(function(m){return m.callCount;}), backgroundColor: '#007acc' }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } } }));
+                            var pieC = cArea.querySelector('.chart-model-pie');
+                            if (pieC) regChart(msg.name, new Chart(pieC, { type: 'pie', data: { labels: msg.data.modelUsageList.map(function(m){return m.modelCode;}), datasets: [{ data: msg.data.modelUsageList.map(function(m){return m.tokensUsage;}), backgroundColor: ['#007acc','#2ea043','#dbab09','#f85149','#a371f7','#3b9eff'] }] } }));
+                        }
+                        vscode.postMessage({ command: 'requestHistory', key: msg.name, range: currentTrendRange });
+                    }, 60);
                     // T15-UI: 渲染完成后请求预测（基于历史采样点线性外推）
                     vscode.postMessage({ command: 'requestPrediction', key: msg.name });
                 }
@@ -828,6 +871,19 @@ function buildScript(): string {
             // T16: 汇总结果渲染
             if (msg.command === 'summaryResult') {
                 renderSummary(msg.stats);
+            }
+            // T19: 历史趋势结果渲染（折线图：5h / 周 / MCP 三条线，按数据有无自动选择）
+            if (msg.command === 'historyResult') {
+                var hArea = findResultArea(msg.name);
+                if (!hArea) return;
+                destroyCharts(msg.name);
+                var tCanvas = hArea.querySelector('.chart-trend');
+                if (!tCanvas || typeof Chart === 'undefined') return;
+                if (!msg.points || msg.points.length === 0) { tCanvas.style.display = 'none'; tCanvas.parentElement.insertAdjacentHTML('beforeend', '<p class="muted">暂无历史数据，将在使用后积累</p>'); return; }
+                var ds = [{ label: '5h %', data: msg.points.map(function(p){return p.pct5h;}), borderColor: '#2ea043', fill: false, tension: 0.3 }];
+                if (msg.points.some(function(p){return p.pctWeekly != null;})) ds.push({ label: '周限额 %', data: msg.points.map(function(p){return p.pctWeekly;}), borderColor: '#dbab09', fill: false, tension: 0.3 });
+                if (msg.points.some(function(p){return p.pctMcp != null;})) ds.push({ label: 'MCP %', data: msg.points.map(function(p){return p.pctMcp;}), borderColor: '#a371f7', fill: false, tension: 0.3 });
+                regChart(msg.name, new Chart(tCanvas, { type: 'line', data: { labels: msg.points.map(function(p){return new Date(p.ts).toLocaleString();}), datasets: ds }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 }, x: { ticks: { maxTicksLimit: 8 } } }, plugins: { legend: { position: 'bottom' } } } }));
             }
             if (msg.command === 'toast') toast(msg.text, msg.type);
         });
