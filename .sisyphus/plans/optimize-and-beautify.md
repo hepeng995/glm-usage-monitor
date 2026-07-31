@@ -1772,7 +1772,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 20. **浅色主题适配 — 硬编码颜色全部替换为 VSCode 主题变量**
+- [x] 20. **浅色主题适配 — 硬编码颜色全部替换为 VSCode 主题变量**
 
   **What to do**:
   - 这是 UI 美化的**最高优先级**（explore 评分 6.5/10 最大短板）。系统性替换 htmlTemplateBuilder.buildStyles() 中所有硬编码颜色：
@@ -1856,7 +1856,7 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 ---
 
-- [ ] 21. **响应式布局 + 加载/错误状态优化**
+- [x] 21. **响应式布局 + 加载/错误状态优化**
 
   **What to do**:
   - **响应式**（explore 报告"无 @media 查询，窄屏溢出"）：

@@ -85,9 +85,9 @@ function buildStyles(): string {
             --primary: var(--vscode-focusBorder, #007acc);
             --bg: var(--vscode-editor-background);
             --fg: var(--vscode-foreground);
-            --glass-bg: rgba(255, 255, 255, 0.03);
-            --glass-border: rgba(255, 255, 255, 0.1);
-            --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+            --glass-bg: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
+            --glass-border: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+            --glass-shadow: 0 8px 32px 0 color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
             --success: #2ea043;
             --warning: #dbab09;
             --danger: #f85149;
@@ -113,9 +113,9 @@ function buildStyles(): string {
             z-index: -1;
             background: var(--bg);
             background-image:
-                radial-gradient(at 10% 20%, rgba(var(--vscode-focusBorder), 0.08) 0px, transparent 50%),
-                radial-gradient(at 90% 10%, rgba(46, 160, 67, 0.05) 0px, transparent 40%),
-                radial-gradient(at 50% 90%, rgba(219, 171, 9, 0.04) 0px, transparent 50%);
+                radial-gradient(at 10% 20%, color-mix(in srgb, var(--vscode-focusBorder) 8%, transparent) 0px, transparent 50%),
+                radial-gradient(at 90% 10%, color-mix(in srgb, var(--success) 5%, transparent) 0px, transparent 40%),
+                radial-gradient(at 50% 90%, color-mix(in srgb, var(--warning) 4%, transparent) 0px, transparent 50%);
             filter: blur(80px);
         }
 
@@ -125,7 +125,7 @@ function buildStyles(): string {
         .header { text-align: center; margin-bottom: 48px; animation: fadeInDown 0.8s cubic-bezier(0.16, 1, 0.3, 1); }
         .header h1 {
             font-size: 32px; font-weight: 800; letter-spacing: -1px; margin-bottom: 12px;
-            background: linear-gradient(135deg, var(--fg) 30%, #a0a0a0 100%);
+            background: linear-gradient(135deg, var(--fg) 30%, var(--vscode-descriptionForeground) 100%);
             -webkit-background-clip: text; -webkit-text-fill-color: transparent;
         }
         .header p { font-size: 15px; opacity: 0.5; font-weight: 400; }
@@ -140,21 +140,21 @@ function buildStyles(): string {
             padding: 24px; margin-bottom: 32px;
             transition: transform 0.3s ease, box-shadow 0.3s ease;
         }
-        .glass-card:hover { border-color: rgba(255, 255, 255, 0.15); }
+        .glass-card:hover { border-color: color-mix(in srgb, var(--vscode-foreground) 15%, transparent); }
 
         .input-group { display: grid; grid-template-columns: 1fr 2fr auto; gap: 12px; align-items: center; }
 
         input {
             width: 100%; padding: 12px 16px;
-            background: rgba(0, 0, 0, 0.2);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 10px; color: #fff; font-size: 14px;
+            background: var(--vscode-input-background);
+            border: 1px solid var(--vscode-input-border);
+            border-radius: 10px; color: var(--vscode-input-foreground); font-size: 14px;
             transition: all 0.2s; font-family: inherit;
         }
         input:focus {
             outline: none; border-color: var(--primary);
-            background: rgba(0, 0, 0, 0.35);
-            box-shadow: 0 0 0 3px rgba(var(--vscode-focusBorder), 0.1);
+            background: var(--vscode-input-background);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
         }
 
         /* 按钮美化 */
@@ -165,10 +165,10 @@ function buildStyles(): string {
         }
         .btn:active { transform: scale(0.96); }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 15px rgba(var(--vscode-focusBorder), 0.25); }
-        .btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-2px); box-shadow: 0 6px 20px rgba(var(--vscode-focusBorder), 0.35); }
-        .btn-secondary { background: rgba(255, 255, 255, 0.05); color: var(--fg); border: 1px solid var(--glass-border); }
-        .btn-secondary:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); transform: translateY(-1px); }
+        .btn-primary { background: var(--primary); color: var(--vscode-button-foreground); box-shadow: 0 4px 15px color-mix(in srgb, var(--vscode-focusBorder) 25%, transparent); }
+        .btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-2px); box-shadow: 0 6px 20px color-mix(in srgb, var(--vscode-focusBorder) 35%, transparent); }
+        .btn-secondary { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); color: var(--fg); border: 1px solid var(--glass-border); }
+        .btn-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); transform: translateY(-1px); }
 
         /* 卡片操作行（导出按钮等） */
         .card-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
@@ -178,13 +178,13 @@ function buildStyles(): string {
         .group-header {
             display: flex; align-items: center; gap: 8px;
             padding: 10px 16px; margin-bottom: 12px;
-            background: rgba(255, 255, 255, 0.04);
+            background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
             border: 1px solid var(--glass-border);
             border-radius: 10px;
             cursor: pointer; user-select: none;
             transition: background 0.2s ease;
         }
-        .group-header:hover { background: rgba(255, 255, 255, 0.08); }
+        .group-header:hover { background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }
         .group-toggle { font-size: 12px; display: inline-block; transition: transform 0.2s ease; }
         .group-name { font-weight: 700; font-size: 14px; }
         .group-count { opacity: 0.5; font-size: 12px; }
@@ -203,29 +203,29 @@ function buildStyles(): string {
             margin-bottom: 16px;
             animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
         }
-        .key-row.active { border-color: var(--primary); background: rgba(var(--vscode-focusBorder), 0.03); box-shadow: 0 0 0 1px var(--primary); }
+        .key-row.active { border-color: var(--primary); background: color-mix(in srgb, var(--vscode-focusBorder) 3%, transparent); box-shadow: 0 0 0 1px var(--primary); }
         .key-left { display: flex; align-items: center; gap: 14px; }
         .key-name { font-weight: 600; font-size: 16px; }
-        .badge { background: var(--primary); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 20px; text-transform: uppercase; }
+        .badge { background: var(--primary); color: var(--vscode-button-foreground); font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 20px; text-transform: uppercase; }
         .key-mask { opacity: 0.4; font-size: 12px; font-family: var(--vscode-editor-font-family, monospace); }
 
         /* 看板设计 */
         .dashboard {
             margin-top: 24px; padding: 28px;
-            background: rgba(0, 0, 0, 0.2);
+            background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
             border-radius: 20px; border: 1px solid var(--glass-border);
             animation: expandIn 0.5s cubic-bezier(0.16, 1, 0.3, 1);
         }
         .dash-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; }
         .dash-title h3 { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
         .dash-update { font-size: 12px; opacity: 0.4; margin-top: 4px; }
-        .plan-pill { background: rgba(255, 255, 255, 0.05); padding: 4px 12px; border-radius: 12px; font-size: 11px; font-weight: 600; border: 1px solid var(--glass-border); }
+        .plan-pill { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); padding: 4px 12px; border-radius: 12px; font-size: 11px; font-weight: 600; border: 1px solid var(--glass-border); }
 
         /* 套餐详情卡片 */
         .plan-card {
             margin-bottom: 28px; padding: 20px;
-            background: rgba(var(--vscode-focusBorder), 0.05);
-            border: 1px solid rgba(var(--vscode-focusBorder), 0.2);
+            background: color-mix(in srgb, var(--vscode-focusBorder) 5%, transparent);
+            border: 1px solid color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent);
             border-radius: 14px;
         }
         .plan-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -233,7 +233,7 @@ function buildStyles(): string {
         .plan-price { font-size: 16px; font-weight: 700; opacity: 0.85; }
         .plan-desc { font-size: 13px; opacity: 0.55; margin-bottom: 14px; }
         .plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
-        .plan-cell { padding: 12px 14px; background: rgba(255, 255, 255, 0.02); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.04); }
+        .plan-cell { padding: 12px 14px; background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent); border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-foreground) 4%, transparent); }
         .plan-tip { margin-top: 12px; font-size: 11px; opacity: 0.45; line-height: 1.6; }
 
         /* 核心环形进度（多环嵌套：内→外 = 5h → 周 → MCP） */
@@ -241,7 +241,7 @@ function buildStyles(): string {
         .ring-wrapper { position: relative; width: 180px; height: 180px; }
         .ring-svg { transform: rotate(-90deg); }
         .ring-circle { fill: none; stroke-width: 6; stroke-linecap: round; }
-        .ring-bg { stroke: rgba(128, 128, 128, 0.15); }
+        .ring-bg { stroke: color-mix(in srgb, var(--vscode-foreground) 15%, transparent); }
         .ring-fg { transition: stroke-dashoffset 1.5s cubic-bezier(0.16, 1, 0.3, 1); filter: drop-shadow(0 0 4px var(--ring-color)); }
         .ring-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; pointer-events: none; }
         .ring-val { font-size: 38px; font-weight: 800; letter-spacing: -1px; }
@@ -253,39 +253,39 @@ function buildStyles(): string {
 
         /* 统计卡片网格 */
         .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-top: 24px; }
-        .card-cell { padding: 20px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.03); border-radius: 16px; transition: all 0.3s; }
-        .card-cell:hover { background: rgba(255, 255, 255, 0.04); transform: translateY(-3px); }
+        .card-cell { padding: 20px; background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-foreground) 3%, transparent); border-radius: 16px; transition: all 0.3s; }
+        .card-cell:hover { background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); transform: translateY(-3px); }
         .card-cell.full { grid-column: 1 / -1; }
         .cd-label { font-size: 11px; font-weight: 700; opacity: 0.4; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
         .cd-val { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
         .cd-sub { font-size: 12px; opacity: 0.4; }
         .timer-pill {
             margin-top: 14px; padding: 10px 16px;
-            background: rgba(var(--vscode-focusBorder), 0.1);
-            border: 1px solid rgba(var(--vscode-focusBorder), 0.2);
+            background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
+            border: 1px solid color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent);
             border-radius: 12px; display: inline-block;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            box-shadow: 0 4px 12px color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
         }
         .timer-value { font-size: 22px; font-weight: 800; color: var(--primary); letter-spacing: -0.5px; }
-        .progress-track { width: 100%; height: 5px; background: rgba(255,255,255,0.05); border-radius: 10px; margin-top: 14px; overflow: hidden; }
+        .progress-track { width: 100%; height: 5px; background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); border-radius: 10px; margin-top: 14px; overflow: hidden; }
         .progress-bar { height: 100%; border-radius: 10px; transition: width 1.2s cubic-bezier(0.16, 1, 0.3, 1); }
 
         /* 配额不可用提示 */
         .quota-unavailable {
             margin-bottom: 28px; padding: 16px 20px;
-            background: rgba(219, 171, 9, 0.08); border: 1px solid rgba(219, 171, 9, 0.25);
+            background: color-mix(in srgb, var(--warning) 8%, transparent); border: 1px solid color-mix(in srgb, var(--warning) 25%, transparent);
             border-radius: 12px; font-size: 13px; opacity: 0.8;
         }
 
         /* Toast */
-        .toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 12px; font-size: 14px; font-weight: 500; z-index: 9999; backdrop-filter: blur(10px); color: #fff; border: 1px solid rgba(255, 255, 255, 0.1); animation: toastIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; display: flex; align-items: center; gap: 8px; }
-        .toast.success { background: rgba(46, 160, 67, 0.85); box-shadow: 0 8px 20px rgba(46, 160, 67, 0.2); }
-        .toast.error { background: rgba(248, 81, 73, 0.85); box-shadow: 0 8px 20px rgba(248, 81, 73, 0.2); }
+        .toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 12px; font-size: 14px; font-weight: 500; z-index: 9999; backdrop-filter: blur(10px); color: var(--vscode-button-foreground); border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent); animation: toastIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; display: flex; align-items: center; gap: 8px; }
+        .toast.success { background: color-mix(in srgb, var(--success) 85%, transparent); box-shadow: 0 8px 20px color-mix(in srgb, var(--success) 20%, transparent); }
+        .toast.error { background: color-mix(in srgb, var(--danger) 85%, transparent); box-shadow: 0 8px 20px color-mix(in srgb, var(--danger) 20%, transparent); }
 
         .empty-state { text-align: center; padding: 40px; opacity: 0.5; font-size: 14px; }
         .result-loading, .result-error { padding: 20px; text-align: center; opacity: 0.6; }
         .result-error { color: var(--danger); }
-        .spinner { width: 24px; height: 24px; border: 3px solid rgba(255,255,255,0.1); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 12px; }
+        .spinner { width: 24px; height: 24px; border: 3px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 12px; }
 
         @keyframes fadeInDown { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
@@ -313,14 +313,14 @@ function buildStyles(): string {
             gap: 14px;
         }
         .summary-cell {
-            padding: 16px; background: rgba(255, 255, 255, 0.02);
-            border: 1px solid rgba(255, 255, 255, 0.04);
+            padding: 16px; background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent);
+            border: 1px solid color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
             border-radius: 12px;
         }
         .summary-cell.full { grid-column: 1 / -1; }
         .summary-cell.alert {
-            background: rgba(248, 81, 73, 0.08);
-            border-color: rgba(248, 81, 73, 0.3);
+            background: color-mix(in srgb, var(--danger) 8%, transparent);
+            border-color: color-mix(in srgb, var(--danger) 30%, transparent);
         }
         .summary-cell .cd-label { font-size: 11px; font-weight: 700; opacity: 0.4; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
         .summary-cell .cd-val { font-size: 20px; font-weight: 700; }
@@ -333,8 +333,8 @@ function buildStyles(): string {
         .prediction-card {
             display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
             padding: 14px 20px;
-            background: rgba(219, 171, 9, 0.06);
-            border: 1px solid rgba(219, 171, 9, 0.25);
+            background: color-mix(in srgb, var(--warning) 6%, transparent);
+            border: 1px solid color-mix(in srgb, var(--warning) 25%, transparent);
             border-radius: 12px;
             animation: expandIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
         }
@@ -342,12 +342,34 @@ function buildStyles(): string {
         .prediction-conf { font-size: 11px; opacity: 0.55; font-weight: 600; }
         .prediction-warn { font-size: 11px; opacity: 0.7; color: var(--warning); margin-left: auto; font-weight: 600; }
         .muted { opacity: 0.5; font-size: 13px; }
-.charts-section, .trend-section { margin-top: 20px; padding: 18px; background: var(--glass-bg); border: 1px solid var(--glass-border, rgba(255,255,255,0.1)); border-radius: 14px; }
-.chart-row { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
-.chart-row canvas, .trend-section canvas { max-height: 220px; }
-.trend-controls { display: flex; gap: 8px; margin-bottom: 12px; }
-.btn-small { padding: 5px 12px; font-size: 12px; border-radius: 8px; cursor: pointer; }
-.btn-small.active { background: var(--primary); color: #fff; }
+        .charts-section, .trend-section { margin-top: 20px; padding: 18px; background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 14px; }
+        .chart-row { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+        .chart-row canvas, .trend-section canvas { max-height: 220px; }
+        .trend-controls { display: flex; gap: 8px; margin-bottom: 12px; }
+        .btn-small { padding: 5px 12px; font-size: 12px; border-radius: 8px; cursor: pointer; }
+        .btn-small.active { background: var(--primary); color: var(--vscode-button-foreground); }
+
+        /* ===== T21: 骨架屏 ===== */
+        .skeleton { background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); border-radius: 6px; animation: skeleton-pulse 1.5s ease-in-out infinite; }
+        @keyframes skeleton-pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 0.3; } }
+        .skeleton-line { height: 14px; margin-bottom: 8px; }
+        .skeleton-card { height: 80px; margin-bottom: 12px; }
+
+        /* ===== T21: 错误状态卡片 ===== */
+        .error-card { padding: 16px; background: color-mix(in srgb, var(--vscode-errorForeground, var(--danger)) 10%, transparent); border: 1px solid var(--vscode-errorForeground, var(--danger)); border-radius: 12px; margin-top: 12px; }
+        .error-card .retry-btn { margin-top: 8px; padding: 6px 16px; background: var(--vscode-button-background, var(--primary)); color: var(--vscode-button-foreground); border: none; border-radius: 6px; cursor: pointer; }
+
+        /* ===== T21: 响应式断点 ===== */
+        @media (max-width: 600px) {
+            .input-group { grid-template-columns: 1fr !important; }
+            .hero-stats { gap: 20px !important; }
+            .metrics-grid { grid-template-columns: 1fr !important; }
+            body { padding: 20px 12px !important; }
+        }
+        @media (max-width: 400px) {
+            .hero-title { font-size: 20px !important; }
+            .glass-card { padding: 16px !important; }
+        }
 `;
 }
 
@@ -460,6 +482,17 @@ function buildScript(): string {
                     btn.parentElement.querySelectorAll('.trend-toggle').forEach(function(b) { b.classList.remove('active'); });
                     btn.classList.add('active');
                     vscode.postMessage({ command: 'requestHistory', key: trOwner, range: currentTrendRange });
+                }
+                return;
+            }
+
+            // T21: 错误状态重试（按钮在 result-area 内，不在 key-row 内，须在此分支提前处理）
+            if (action === 'retryQuery') {
+                var retryArea = btn.closest('.result-area');
+                var retryOwner = retryArea ? retryArea.dataset.owner : null;
+                if (retryOwner) {
+                    retryArea.innerHTML = '<div style="padding:20px;"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width:60%"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-line" style="width:40%"></div></div>';
+                    vscode.postMessage({ command: 'queryKey', name: retryOwner });
                 }
                 return;
             }
@@ -752,7 +785,7 @@ function buildScript(): string {
                 html += ringSvg;
                 html += '<div class="ring-content"><div class="ring-val" style="color:' + colorObj.hex + '">' + p + '%</div><div class="ring-label">5h 配额</div></div>';
                 html += '</div>';
-                html += '<div style="flex:1; display:flex; flex-direction:column; gap:20px; padding-left:24px; border-left:1px solid rgba(255,255,255,0.05);">';
+                html += '<div style="flex:1; display:flex; flex-direction:column; gap:20px; padding-left:24px; border-left:1px solid color-mix(in srgb, var(--vscode-foreground) 5%, transparent);">';
                 html += '<div><div class="cd-label">已用 Token</div><div class="cd-val">' + fmt(d.tokenUsed) + '</div><div class="cd-sub">配额上限 ' + fmt(d.tokenTotal) + '</div></div>';
                 html += '<div><div class="cd-label">⏳ 下次重置倒计时</div><div class="cd-val">' + resetTxt(d.nextResetTime) + '</div></div>';
                 // 多环图例（仅多环时显示，帮助区分各环含义）
@@ -800,7 +833,7 @@ function buildScript(): string {
                 var el = findResultArea(msg.name);
                 if (el) {
                     el.style.maxHeight = '500px';
-                    el.innerHTML = '<div class="result-loading"><div class="spinner"></div>正在分析 "' + esc(msg.name) + '" 的调用指纹...</div>';
+                    el.innerHTML = '<div style="padding:20px;"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width:60%"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-line" style="width:40%"></div></div>';
                 }
             }
             if (msg.command === 'queryResult') {
@@ -840,8 +873,7 @@ function buildScript(): string {
             if (msg.command === 'queryError') {
                 var el = findResultArea(msg.name);
                 if (el) {
-                    el.innerHTML = '<div class="result-error">⚠️ ' + esc(msg.text) + '</div>';
-                    el.style.maxHeight = '200px';
+                    el.innerHTML = '<div class="error-card"><p>❌ ' + esc(msg.text) + '</p><button class="retry-btn" data-action="retryQuery">🔄 重试</button></div>';
                 }
                 restoreQueryBtn(msg.name);
             }
