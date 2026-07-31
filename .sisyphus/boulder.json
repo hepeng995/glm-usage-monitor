@@ -8,7 +8,7 @@
       "plan_name": "optimize-and-beautify",
       "status": "active",
       "started_at": "2026-07-30T16:20:19.115Z",
-      "updated_at": "2026-07-30T21:04:41.865Z",
+      "updated_at": "2026-07-31T00:49:18.616Z",
       "session_ids": [
         "ses_04c555e49ffeSjXrfx48VNE10b"
       ],
@@ -107,6 +107,17 @@
           "status": "completed",
           "ended_at": "2026-07-30T21:04:41.865Z",
           "elapsed_ms": 221853
+        },
+        "final-wave:f1": {
+          "task_key": "final-wave:f1",
+          "task_label": "F1",
+          "task_title": "**Plan Compliance Audit** — `oracle`",
+          "session_id": "ses_04a620a78ffekmek1iswXsr4SU",
+          "agent": "Sisyphus-Junior",
+          "category": "deep",
+          "updated_at": "2026-07-31T00:49:18.617Z",
+          "started_at": "2026-07-31T00:49:18.617Z",
+          "status": "running"
         }
       }
     }
@@ -114,7 +125,7 @@
   "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
   "started_at": "2026-07-30T16:20:19.115Z",
   "status": "active",
-  "updated_at": "2026-07-30T21:04:41.865Z",
+  "updated_at": "2026-07-31T00:49:18.616Z",
   "session_ids": [
     "ses_04c555e49ffeSjXrfx48VNE10b"
   ],
@@ -213,6 +224,17 @@
       "status": "completed",
       "ended_at": "2026-07-30T21:04:41.865Z",
       "elapsed_ms": 221853
+    },
+    "final-wave:f1": {
+      "task_key": "final-wave:f1",
+      "task_label": "F1",
+      "task_title": "**Plan Compliance Audit** — `oracle`",
+      "session_id": "ses_04a620a78ffekmek1iswXsr4SU",
+      "agent": "Sisyphus-Junior",
+      "category": "deep",
+      "updated_at": "2026-07-31T00:49:18.617Z",
+      "started_at": "2026-07-31T00:49:18.617Z",
+      "status": "running"
     }
   },
   "agent": "atlas"

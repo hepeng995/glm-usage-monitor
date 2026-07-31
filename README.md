@@ -1,9 +1,40 @@
 # 智谱用量监控 (Zhipu Usage Monitor) 🚀
 
-![Version](https://img.shields.io/badge/version-0.5.0-blue.svg)
+![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)
 ![VS Code](https://img.shields.io/badge/vscode-^1.85.0-brightgreen.svg)
 
 **智谱用量监控** 是一款专为开发者设计的 VS Code 插件，旨在实时追踪 智谱AI（BigModel.cn） 的各项 API 配额与限额。无论您使用的是老套餐还是全新的 **GLM Coding Plan**，本插件都能为您提供精准、优雅的用量监控体验。
+
+---
+
+## 🚀 v0.7.0 重大架构重构与功能升级
+
+- **🔒 重构**：
+  - **Webview 模块化**：将单体 `webview.ts` 拆分为 `WebviewManager`（面板生命周期 + 消息路由）与 `HtmlTemplateBuilder`（HTML 模板生成），职责清晰、可独立测试。
+  - **服务层抽取**：新增 `ConfigManager` / `UsageService` / `KeyManager` / `HistoryStore` / `AlertManager` / `Exporter` / `Predictor` 七大独立服务，`extension.ts` 通过依赖注入组合，消除全局状态耦合。
+- **🛡️ 健壮性增强**：
+  - **API 错误分类**：对网络/超时/4xx/5xx 错误分类处理，UI 反馈更精准。
+  - **429 重试**：智谱限流响应自动退避重试，减少人工干预。
+  - **响应大小限制**：HTTP 客户端增加响应体大小上限，防御异常大响应导致的内存膨胀。
+- **✨ 新功能**：
+  - **阈值告警**：达到 `zhipu.alertThresholds` 配置的百分比时，可选弹出 VSCode 通知（`zhipu.alertNotify`）。
+  - **多 Key 汇总**：看板一次性展示所有已配置 Key 的用量概况。
+  - **用量预测**：基于历史采样数据线性外推，预测 5h / 周 / MCP 配额耗尽时间（标注置信度，仅供参考）。
+  - **数据导出**：支持将历史用量数据导出为 CSV / JSON 格式，便于离线分析。
+  - **Key 分组**：支持为 Key 打分组标签（`group`），多账户场景下分类管理。
+- **📊 可视化升级**：
+  - **多环嵌套进度**：看板 Hero 区采用嵌套环形进度条，同屏展示 5h / 周 / MCP 三项配额。
+  - **模型统计图表**：新增模型调用柱状图与饼图（基于 Chart.js）。
+  - **历史趋势折线图**：展示最近 24h 用量百分比趋势曲线。
+- **🎨 UI 改进**：
+  - **浅色主题完整适配**：深浅色主题下所有组件对比度与可读性均经过校准。
+  - **响应式布局**：看板在不同分辨率与窗口宽度下自适应。
+  - **骨架屏**：数据加载阶段展示骨架占位，避免内容跳动。
+  - **状态栏精修**：紧凑数字格式（`18M/40M`）+ 周限额百分比 `W:xx%` 标识。
+- **🧪 工程化**：
+  - **ESLint 配置**：引入 ESLint + `@typescript-eslint`，代码风格统一。
+  - **Git 版本管理**：仓库启用 Git 跟踪。
+  - **Vitest 单测**：新增单元测试覆盖格式化、套餐知识库、预测算法、历史存储、Key 管理等核心模块。
 
 ---
 

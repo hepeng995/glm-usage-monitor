@@ -2,7 +2,7 @@
   "name": "zhipu-usage-monitor",
   "displayName": "智谱用量监控",
   "description": "在VSCode状态栏实时监控智谱AI（BigModel.cn）5小时Token配额及周限额使用情况，支持新老套餐和多API Key管理，含套餐等级查询",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "zhipu-dev",
   "repository": {
     "type": "git",
@@ -116,14 +116,22 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./ && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync(p.join('out','ui','vendor'),{recursive:true});fs.copyFileSync(p.join('src','ui','vendor','chart.umd.min.js'),p.join('out','ui','vendor','chart.umd.min.js'))\"",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src --ext ts"
+    "lint": "eslint src --ext ts",
+    "test": "vitest run",
+    "test:integration": "node ./out/test/runTest.js"
   },
   "devDependencies": {
+    "@types/glob": "^8.1.0",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
     "@typescript-eslint/eslint-plugin": "^8.65.0",
     "@typescript-eslint/parser": "^8.65.0",
+    "@vscode/test-electron": "^3.1.0",
     "eslint": "^8.57.1",
-    "typescript": "^5.3.3"
+    "glob": "^13.0.6",
+    "mocha": "^11.7.6",
+    "typescript": "^5.3.3",
+    "vitest": "^4.1.10"
   }
 }

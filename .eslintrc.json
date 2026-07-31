@@ -34,6 +34,8 @@
     "node_modules/",
     "*.vsix",
     "src/ui/vendor/",
-    "src/test/"
+    "src/test/",
+    "src/**/*.test.ts",
+    "vitest.config.ts"
   ]
 }
