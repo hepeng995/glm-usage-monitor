@@ -43,7 +43,8 @@ export type WebviewMessage =
     | { command: 'exportRequest' }
     | { command: 'refreshAll' }
     | { command: 'requestPrediction'; key: string }
-    | { command: 'requestHistory'; key: string; range: '24h' | '7d' };
+    | { command: 'requestHistory'; key: string; range: '24h' | '7d' }
+    | { command: 'requestMultiKeyCompare'; range: '24h' | '7d' };
 
 /**
  * Extension → Webview 消息（postMessage 回前端的载荷）。
@@ -57,7 +58,29 @@ type ExtensionToWebviewMessage =
     | { command: 'toast'; text: string; type: 'success' | 'error' }
     | { command: 'summaryResult'; stats: SummaryStats }
     | { command: 'predictionResult'; name: string; prediction: Prediction }
-    | { command: 'historyResult'; name: string; points: UsageSnapshot[] };
+    | { command: 'historyResult'; name: string; points: UsageSnapshot[] }
+    | {
+          command: 'multiCompareResult';
+          series: Array<{
+              name: string;
+              pct5h: number;
+              pctWeekly?: number;
+              pctMcp?: number;
+              ts: number;
+          }>;
+      }
+    | {
+          command: 'prediction3Result';
+          name: string;
+          /**
+           * 三项指标预测（对齐 Predictor.predictAll 返回签名，三项均必填）。
+           * T8 设计：数据不足时对应字段返回 { kind: 'insufficient' }，而非 undefined，
+           * 前端 switch(kind) 一次即可收窄类型，无需 if(pWeekly) 判空。
+           */
+          p5h: Prediction;
+          pWeekly: Prediction;
+          pMcp: Prediction;
+      };
 
 /** T16: 多 Key 全局汇总统计（推给前端，只含安全字段：name + maskedKey + 数值） */
 interface SummaryStats {
@@ -191,7 +214,11 @@ export class WebviewManager {
             case 'requestHistory':
                 await this.handleHistory(msg.key, msg.range);
                 break;
-        }
+            case 'requestMultiKeyCompare':
+                // T14: 多 Key 横向对比（MVP 只读 JSONL，不并发实时查询避免 429）
+                await this.handleMultiKeyCompare(msg.range);
+                break;
+            }
     }
 
     /** 添加 Key：委托 KeyManager.addKey（含格式校验 + 唯一性校验） */
@@ -270,10 +297,16 @@ export class WebviewManager {
         });
     }
 
-    /** T15-UI: 用量预测。委托 Predictor.predict，推回前端。 */
+    /**
+     * T11: 用量预测（三指标合并）。委托 Predictor.predictAll（单次 historyStore.read，
+     * 三次独立回归），通过 prediction3Result 一次推三指标，前端按 kind 三分支渲染消耗速率。
+     *
+     * 替代 T15-UI 的单指标 predictionResult（仅 5h）：predictAll 返回 {p5h, pWeekly, pMcp}
+     * 三项必填（数据不足时 kind='insufficient'，非 undefined），前端无需判空。
+     */
     private async handlePrediction(key: string): Promise<void> {
-        const prediction = await this.deps.predictor.predict(key, '5h');
-        this.post({ command: 'predictionResult', name: key, prediction });
+        const { p5h, pWeekly, pMcp } = await this.deps.predictor.predictAll(key);
+        this.post({ command: 'prediction3Result', name: key, p5h, pWeekly, pMcp });
     }
 
     /** T19: 历史趋势数据。 */
@@ -282,6 +315,55 @@ export class WebviewManager {
         const hours = range === '24h' ? 24 : 168;
         const points = await this.deps.historyStore.read(key, { from: now - hours * 3600000, to: now });
         this.post({ command: 'historyResult', name: key, points });
+    }
+
+    /**
+     * T14: 多 Key 横向对比（MVP）。
+     *
+     * 策略：遍历 configManager.getApiKeys() 的 name，对每个 name 读 JSONL 历史，
+     * 取最新点组装 series（含 pct5h/pctWeekly?/pctMcp?/ts）。无历史 Key 对应字段 undefined，
+     * 前端渲染"无历史"占位。
+     *
+     * 约束（MVP）：
+     *   - 只读 JSONL（historyStore.read），**不并发实时查询**（避免 429）
+     *   - 无排序/筛选/导出
+     *   - 安全不变量：series 只传 name + 百分比，无明文 key
+     */
+    private async handleMultiKeyCompare(range: '24h' | '7d'): Promise<void> {
+        const keys = this.deps.configManager.getApiKeys();
+        if (keys.length === 0) {
+            this.post({ command: 'multiCompareResult', series: [] });
+            return;
+        }
+        const now = Date.now();
+        const hours = range === '24h' ? 24 : 168;
+        const from = now - hours * 3600000;
+        // 串行读（避免并发 fs 压力；Key 数量通常 ≤10）
+        const series: Array<{
+            name: string;
+            pct5h: number;
+            pctWeekly?: number;
+            pctMcp?: number;
+            ts: number;
+        }> = [];
+        for (const k of keys) {
+            const points = await this.deps.historyStore.read(k.name, { from, to: now });
+            if (points.length === 0) {
+                // 无历史：pct5h 必填但置 -1 标记（前端判 undefined/-1 显示"无历史"）
+                // 类型要求 pct5h: number，这里用 -1 作为哨兵值，前端 s.pct5h !== undefined 判存在
+                series.push({ name: k.name, pct5h: -1, ts: now });
+                continue;
+            }
+            const latest = points[points.length - 1];
+            series.push({
+                name: k.name,
+                pct5h: latest.pct5h,
+                pctWeekly: latest.pctWeekly,
+                pctMcp: latest.pctMcp,
+                ts: latest.ts,
+            });
+        }
+        this.post({ command: 'multiCompareResult', series });
     }
 
     /**

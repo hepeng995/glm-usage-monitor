@@ -78,12 +78,54 @@ export class Predictor {
             from: now - SAMPLE_WINDOW_MS,
             to: now,
         });
+        return this.regressFromPoints(points, metric);
+    }
 
+    /**
+     * 一次性预测 5h / 周 / MCP 三项指标（T8）。
+     *
+     * 优化：相对分别调用 predict 减少 2/3 的 historyStore.read（避免重复磁盘 IO）。
+     * 用途：Webview 渲染三指标时（T11）单次请求拿全，避免 3 次 read。
+     *
+     * 任意指标数据不足时对应字段返回 insufficient，不抛错；
+     * 老套餐 pctWeekly/pctMcp 全 undefined 时 pWeekly/pMcp.kind === 'insufficient'。
+     */
+    async predictAll(key: string): Promise<{
+        p5h: Prediction;
+        pWeekly: Prediction;
+        pMcp: Prediction;
+    }> {
+        const now = Date.now();
+        const points = await this.deps.historyStore.read(key, {
+            from: now - SAMPLE_WINDOW_MS,
+            to: now,
+        });
+        // 单次 read，三次回归（独立副本：series 过滤不互相污染）
+        const p5h = this.regressFromPoints(points, '5h');
+        const pWeekly = this.regressFromPoints(points, 'weekly');
+        const pMcp = this.regressFromPoints(points, 'mcp');
+        return { p5h, pWeekly, pMcp };
+    }
+
+    /**
+     * 内部回归 helper：从原始 points 抽取目标指标序列 + 跑最小二乘 + 阈值判定。
+     *
+     * 三档判定（与 predict 一致，不可改阈值）：
+     *   - points 不足 MIN_POINTS → insufficient
+     *   - 过滤 0 后不足 MIN_POINTS → insufficient
+     *   - 斜率≤0 → noTrend
+     *   - 否则 → estimate（含 slopePerHour，供 T11 渲染消耗速率）
+     */
+    private regressFromPoints(
+        points: UsageSnapshot[],
+        metric: PredictionMetric,
+    ): Prediction {
         if (points.length < Predictor.MIN_POINTS) {
             return { kind: 'insufficient', basedOnPoints: points.length };
         }
 
         // 抽取目标指标百分比序列；过滤 0（无效/未上报数据，避免污染回归）
+        // 老套餐 pctWeekly/pctMcp 为 undefined，`?? 0` 后被 filter 剔除
         const series = points
             .map((p) => ({
                 ts: p.ts,

@@ -259,6 +259,10 @@ export async function fetchUsageData(apiKey: string): Promise<UsageData> {
     let mcpPercentage: number | undefined;
     let mcpCurrentValue: number | undefined;
     let mcpTotal: number | undefined;
+    /** T2 探针新发现：MCP 剩余次数（API 在 TIME_LIMIT 项额外返回 = usage - currentValue） */
+    let mcpRemaining: number | undefined;
+    /** T2 探针证实：usageDetails 仅 MCP 项返回（3 类固定：search-prime/web-reader/zread） */
+    let usageDetailsMap: Record<string, Array<{ modelCode: string; usage: number }>> | undefined;
     let planLevel: string | undefined;
     let quotaAvailable = false;
 
@@ -284,10 +288,16 @@ export async function fetchUsageData(apiKey: string): Promise<UsageData> {
             } else if (limit.type === 'TIME_LIMIT') {
                 mcpPercentage = limit.percentage || 0;
                 mcpCurrentValue = limit.currentValue;
-                // TODO(api-verify): mcpTotal 语义待用户提供的真实 TIME_LIMIT 响应样本验证；
-                // 当前取 limit.usage，若 API 实际用 total 字段表示 MCP 总量则需修正。
-                // （与 TOKENS_LIMIT 分支里 `tokenTotal = limit.total` 的语义可能不一致，待样本确认）
+                // T2 探针已证实：API 在 TIME_LIMIT 语境下 usage=总量（与 TOKENS_LIMIT 语境下 usage=已用语义不同）。
+                // 原 TODO(api-verify) 注释已消除，mcpTotal = limit.usage 确认正确。
                 mcpTotal = limit.usage;
+                // T2 新发现：remaining = usage - currentValue（MCP 项额外返回，供 UI 显示「剩余 N 次」）
+                mcpRemaining = limit.remaining;
+                // T2 探针证实：usageDetails 仅 MCP 项返回，3 类固定（search-prime/web-reader/zread）。
+                // TOKENS_LIMIT 项（5h/周）不返回 usageDetails；5h 模型明细走 modelUsageList（已有逻辑）。
+                if (limit.usageDetails && limit.usageDetails.length > 0) {
+                    usageDetailsMap = { mcp: limit.usageDetails };
+                }
             }
         }
     }
@@ -313,6 +323,7 @@ export async function fetchUsageData(apiKey: string): Promise<UsageData> {
         mcpPercentage,
         mcpCurrentValue,
         mcpTotal,
+        mcpRemaining,
         modelCallCount: modelRes?.data?.totalUsage?.totalModelCallCount,
         modelTokensUsage: modelRes?.data?.totalUsage?.totalTokensUsage,
         modelUsageList: modelRes?.data?.modelUsageList,
@@ -321,6 +332,7 @@ export async function fetchUsageData(apiKey: string): Promise<UsageData> {
         planLevel,
         planInfo: getPlanInfo(planLevel),
         quotaAvailable,
-        queryTime: new Date().toLocaleString('zh-CN')
+        queryTime: new Date().toLocaleString('zh-CN'),
+        usageDetailsMap,
     };
 }

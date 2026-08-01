@@ -221,7 +221,31 @@ export class StatusBarManager {
     }
 
     /**
+     * 倒计时强化：取所有已知限额 nextResetTime 中最近的剩余毫秒数
+     * 仅考虑 5h 与 周限额（MCP 月度配额百分比通常稳定，不纳入倒计时告警）
+     * 返回 0 表示无可用时间戳
+     */
+    private nearestResetMs(data: UsageData): number {
+        const now = Date.now();
+        const candidates: number[] = [];
+        if (data.nextResetTime !== undefined) {
+            candidates.push(data.nextResetTime - now);
+        }
+        if (data.weeklyNextResetTime !== undefined) {
+            candidates.push(data.weeklyNextResetTime - now);
+        }
+        if (candidates.length === 0) { return 0; }
+        return Math.min(...candidates);
+    }
+
+    /**
      * 更新状态栏显示
+     *
+     * 文本格式：`$(cloud) [name] GLM: 45% W:30% M:20% ⚠️25m | 18M/40M`
+     * - 周限额 tag（W:xx%）与 MCP tag（M:xx%）独立通道，仅在对应字段存在时拼接
+     * - 倒计时 ⚠️Nm：当任一限额 nextResetTime 距当前 < 30 分钟时追加（提前预警）
+     * - 背景色由 getStatusLevel(maxPct) 决定；maxPct 仅取 max(5h, weekly)，**不含 MCP**
+     *   （MCP 是次数语义，月度配额百分比通常低且稳定，混入会被 5h 主导而误导）
      */
     update(data: UsageData, keyName?: string): void {
         const pct = Math.round(data.tokenPercentage);
@@ -229,16 +253,31 @@ export class StatusBarManager {
         const total = formatTokens(data.tokenTotal);
         const nameTag = keyName ? `[${keyName}] ` : '';
 
-        // 如果有周限额，在状态栏也显示
+        // 周限额 tag（仿 weekly tag 模式，MCP 独立通道）
         let weeklyTag = '';
         if (data.weeklyPercentage !== undefined) {
             weeklyTag = ` W:${Math.round(data.weeklyPercentage)}%`;
         }
 
-        this.statusBarItem.text = `$(cloud) ${nameTag}GLM: ${pct}%${weeklyTag} | ${used}/${total}`;
+        // MCP 独立 tag：仅当 mcpPercentage 存在时拼接，不纳入 maxPct 告警计算
+        let mcpTag = '';
+        if (data.mcpPercentage !== undefined) {
+            mcpTag = ` M:${Math.round(data.mcpPercentage)}%`;
+        }
+
+        // 倒计时强化：取最近重置剩余时间，<30 分钟时追加 ⚠️Nm
+        let countdownTag = '';
+        const nearest = this.nearestResetMs(data);
+        if (nearest > 0 && nearest < 30 * 60 * 1000) {
+            const minutes = Math.max(1, Math.ceil(nearest / 60000));
+            countdownTag = ` ⚠️${minutes}m`;
+        }
+
+        this.statusBarItem.text = `$(cloud) ${nameTag}GLM: ${pct}%${weeklyTag}${mcpTag}${countdownTag} | ${used}/${total}`;
         this.statusBarItem.tooltip = this.buildTooltip(data);
 
         // 根据用量百分比设置颜色（取5h和周限额中较高的，复用 shared 的 getStatusLevel）
+        // 注意：MCP 不纳入 maxPct（独立 tag 通道）
         const maxPct = Math.max(pct, data.weeklyPercentage ?? 0);
         const level = getStatusLevel(maxPct);
         if (level === COLOR_LEVEL.ERROR) {

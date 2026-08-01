@@ -16,6 +16,8 @@ export interface QuotaLimitItem {
     usage?: number;
     nextResetTime?: number; // Unix时间戳（毫秒）
     usageDetails?: Array<{ modelCode: string; usage: number }>;
+    /** 剩余值（仅 TIME_LIMIT/MCP 项由 API 额外返回 = usage - currentValue；T2 探针确认） */
+    remaining?: number;
 }
 
 /** 单个模型的 24h 使用量条目（ModelUsageResponse 与 UsageData 共用） */
@@ -95,6 +97,11 @@ export interface UsageData {
     mcpCurrentValue?: number;
     /** MCP总量 */
     mcpTotal?: number;
+    /**
+     * MCP 剩余次数（T2 探针新发现：API 在 TIME_LIMIT 项额外返回 remaining = usage - currentValue）。
+     * 仅当 API 返回该字段时填充；老套餐/字段缺失时为 undefined。
+     */
+    mcpRemaining?: number;
     /** 24h模型调用次数 */
     modelCallCount?: number;
     /** 24h Token使用量 */
@@ -113,6 +120,14 @@ export interface UsageData {
     quotaAvailable: boolean;
     /** 查询时间 */
     queryTime: string;
+    /**
+     * T3 扩展：按 quotaType 分组的模型用量明细（T13 模型明细图表用）。
+     *
+     * key 为 quotaType 标识（如 '5h' / 'weekly'），value 为该配额下的模型用量列表。
+     * 仅当 T2 探针确认 API 返回 usageDetails 时由 client.ts 填充；
+     * 探针未通过则此字段为 undefined，类型保留以供后续启用。
+     */
+    usageDetailsMap?: Record<string, Array<{ modelCode: string; usage: number }>>;
 }
 
 /** API Key 配置项 */
@@ -143,4 +158,21 @@ export interface UsageSnapshot {
     used5h: number;
     /** 5 小时窗口 Token 总限额 */
     total5h: number;
+    // ─── T3 扩展字段（全部可选，老 JSONL 兼容） ───
+    /** 24h 模型调用次数（T13 模型明细图表用） */
+    callCount?: number;
+    /** 24h Token 使用量（T13 模型明细图表用） */
+    tokensUsage?: number;
+    /** 24h 网络搜索次数（T13 模型明细图表用） */
+    searchCount?: number;
+    /** 24h Web 读取次数（T13 模型明细图表用） */
+    webReadCount?: number;
+    /** MCP 月度已用次数（无 MCP 数据时省略） */
+    mcpUsed?: number;
+    /** MCP 月度总配额（无 MCP 数据时省略） */
+    mcpTotal?: number;
+    /** 周限额已用量（新套餐独有；老套餐省略） */
+    weeklyUsed?: number;
+    /** 周限额总配额（新套餐独有；老套餐省略） */
+    weeklyTotal?: number;
 }

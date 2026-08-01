@@ -195,8 +195,12 @@ export class UsageService {
 
     /**
      * 从 UsageData 构造 UsageSnapshot（抽取百分比 + 总量核心字段）。
-     * 可选字段（pctWeekly/pctMcp）在源数据缺失时省略，保持快照精简
-     * （与 UsageSnapshot 注释"老套餐省略 pctWeekly"一致）。
+     *
+     * 所有可选字段（pctWeekly/pctMcp/callCount/tokensUsage/searchCount/webReadCount/mcpUsed/mcpTotal）
+     * 在源数据缺失时省略，保持快照精简（与 UsageSnapshot 注释"老套餐省略 pctWeekly"一致）。
+     *
+     * 注：周限额绝对值（weeklyUsed/weeklyTotal）类型保留可选以供未来扩展，
+     * 但 T2 探针已确认 API 不返回这两个字段，此处实际不填充（见 learnings.md T2 结论）。
      */
     private toSnapshot(data: UsageData): UsageSnapshot {
         const snapshot: UsageSnapshot = {
@@ -210,6 +214,25 @@ export class UsageService {
         }
         if (data.mcpPercentage !== undefined) {
             snapshot.pctMcp = data.mcpPercentage;
+        }
+        // T6 扩展：24h 模型/工具用量 + MCP 月度配额（仅当有值时写入，保持老 JSONL 兼容）
+        if (data.modelCallCount !== undefined) {
+            snapshot.callCount = data.modelCallCount;
+        }
+        if (data.modelTokensUsage !== undefined) {
+            snapshot.tokensUsage = data.modelTokensUsage;
+        }
+        if (data.networkSearchCount !== undefined) {
+            snapshot.searchCount = data.networkSearchCount;
+        }
+        if (data.webReadCount !== undefined) {
+            snapshot.webReadCount = data.webReadCount;
+        }
+        if (data.mcpCurrentValue !== undefined) {
+            snapshot.mcpUsed = data.mcpCurrentValue;
+        }
+        if (data.mcpTotal !== undefined) {
+            snapshot.mcpTotal = data.mcpTotal;
         }
         return snapshot;
     }

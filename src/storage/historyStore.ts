@@ -229,7 +229,16 @@ export class HistoryStore {
     }
 }
 
-/** 解析 JSONL 文本，跳过空行与解析失败/结构不合法的行 */
+/**
+ * 解析 JSONL 文本，跳过空行与解析失败/结构不合法的行。
+ *
+ * 字段保留策略（T7）：
+ *  - 4 核心字段（ts/pct5h/used5h/total5h）缺失或类型非 number → 视为损坏行跳过
+ *  - 4 核心齐全时，**保留 JSON 行的全部字段**（含 T3 扩展的 callCount / tokensUsage /
+ *    searchCount / webReadCount / mcpUsed / mcpTotal / weeklyUsed / weeklyTotal 等）。
+ *    因此老 JSONL（仅 4 核心）与新 JSONL（含扩展字段）可同时被解析，
+ *    老数据扩展字段缺省为 undefined，新数据扩展字段透传到返回序列。
+ */
 function parseJsonl(text: string): UsageSnapshot[] {
     const result: UsageSnapshot[] = [];
     const lines = text.split('\n');
@@ -242,7 +251,7 @@ function parseJsonl(text: string): UsageSnapshot[] {
         } catch {
             continue; // 跳过损坏行
         }
-        // 运行时结构校验（JSON.parse 返回 unknown，需 narrow 后方可作为 UsageSnapshot 使用）
+        // 运行时结构校验：必须含 4 核心字段且均为 number；其余扩展字段（T3）保留全部，无类型校验
         if (
             typeof obj === 'object' && obj !== null &&
             typeof (obj as Record<string, unknown>).ts === 'number' &&
@@ -250,6 +259,7 @@ function parseJsonl(text: string): UsageSnapshot[] {
             typeof (obj as Record<string, unknown>).used5h === 'number' &&
             typeof (obj as Record<string, unknown>).total5h === 'number'
         ) {
+            // 整个 obj 推入：天然保留 JSON 行中的全部字段（核心 + T3 扩展），不做字段筛选
             result.push(obj as UsageSnapshot);
         }
     }

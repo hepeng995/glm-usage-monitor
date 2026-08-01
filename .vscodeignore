@@ -8,6 +8,9 @@ node_modules/**
 *.vsix
 combined-statusline.ps1
 *.bak
+.serena/**
+.sisyphus/**
+vitest.config.ts
 .spec-workflow/**
 CLAUDE.md
 AGENTS.md

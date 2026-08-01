@@ -50,6 +50,35 @@ function loadChartJsInline(): string {
 const CHART_JS_CODE = loadChartJsInline();
 
 /**
+ * Dashboard Renderer 编译产物（构建期一次性读取，内联到 buildScript()）。
+ *
+ * 路径解析：__dirname 在编译后指向 out/ui/，dashboardRenderer.ts 由 tsc 编译为
+ * 同目录的 dashboardRenderer.js（CommonJS 模块）。本函数只读编译产物——源码 TS 文件
+ * 无法被前端 <script> 直接执行，因此依赖 npm run compile 已完成。
+ *
+ * 读取失败时返回空串（前端 buildDashboard 不可用，看板渲染降级——控制台报错）。
+ *
+ * 同 loadChartJsInline，刻意保留 try/catch + 候选路径策略，避免硬编码绝对路径。
+ */
+function loadDashboardRendererInline(): string {
+    const candidates = [
+        path.join(__dirname, 'dashboardRenderer.js'),
+    ];
+    for (const p of candidates) {
+        try {
+            const code = fs.readFileSync(p, 'utf8');
+            if (code && code.length > 100) return code;
+        } catch {
+            // 继续尝试下一个候选路径
+        }
+    }
+    return '';
+}
+
+/** 缓存 Dashboard Renderer 编译产物（模块级，避免每次 buildHtml 都读文件） */
+const DASHBOARD_RENDERER_CODE = loadDashboardRendererInline();
+
+/**
  * 构建完整的 Webview HTML 文档。
  *
  * 组装顺序：DOCTYPE + head(含内联 CSS) + body(含结构 + 内联 JS)。
@@ -277,6 +306,104 @@ function buildStyles(): string {
             border-radius: 12px; font-size: 13px; opacity: 0.8;
         }
 
+        /* ===== T10: 三限额独立卡片（5h 蓝 / 周 紫 / MCP 橙） ===== */
+        .quota-cards {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px; margin-bottom: 28px;
+        }
+        .quota-card {
+            padding: 20px; border-radius: 14px;
+            border: 1px solid var(--glass-border);
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            position: relative; overflow: hidden;
+        }
+        /* 顶部色带：卡片身份标识，由 --qc-accent 驱动（区别于数据告警色 getColorInfo） */
+        .quota-card::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+            background: var(--qc-accent); opacity: 0.85;
+        }
+        .quota-card:hover { transform: translateY(-3px); }
+        /* 三色系：蓝(5h) / 紫(周) / 橙(MCP) */
+        .quota-card-5h { --qc-accent: #3b82f6; }
+        .quota-card-weekly { --qc-accent: #a855f7; }
+        .quota-card-mcp { --qc-accent: #f97316; }
+
+        .qc-header {
+            display: flex; align-items: center; gap: 8px; margin-bottom: 16px;
+            font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.7;
+        }
+        .qc-icon { font-size: 16px; }
+        .qc-body { display: flex; flex-direction: column; gap: 14px; }
+
+        /* 5h 环形（缩小版 140，复用 ring-svg/ring-circle 系列 class） */
+        .qc-ring-wrapper { position: relative; width: 140px; height: 140px; margin: 0 auto; }
+        .qc-ring-content {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center; pointer-events: none;
+        }
+        .qc-val { font-size: 30px; font-weight: 800; letter-spacing: -1px; }
+        .qc-sub { font-size: 11px; opacity: 0.5; }
+        .qc-details { display: flex; flex-direction: column; gap: 12px; }
+
+        /* 周/MCP 大百分比 */
+        .qc-bigval { text-align: center; }
+        .qc-pct { font-size: 36px; font-weight: 800; letter-spacing: -1px; }
+        .qc-pct-lg { font-size: 44px; }
+        .qc-progress { height: 6px; }
+
+        /* MCP 仪表盘式 counts */
+        .qc-gauge { text-align: center; display: flex; flex-direction: column; gap: 8px; }
+        .qc-counts { font-size: 13px; opacity: 0.65; }
+        .qc-counts strong { font-weight: 700; opacity: 1; }
+
+        /* 占位（老套餐无此限额） / 警告（quotaAvailable=false，5h 卡内） */
+        .qc-placeholder {
+            padding: 24px 12px; text-align: center; font-size: 12px; opacity: 0.4;
+            border: 1px dashed var(--glass-border); border-radius: 10px;
+        }
+        .qc-warn {
+            padding: 12px; font-size: 12px;
+            background: color-mix(in srgb, var(--warning) 8%, transparent);
+            border: 1px solid color-mix(in srgb, var(--warning) 25%, transparent);
+            border-radius: 10px; opacity: 0.85;
+        }
+        /* ===== T10 END ===== */
+
+        /* ===== T15: 重置倒计时聚合卡片 ===== */
+        .reset-countdown-card {
+            margin-bottom: 28px; padding: 20px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 14px;
+        }
+        .rcc-header {
+            display: flex; align-items: center; gap: 8px; margin-bottom: 14px;
+            font-size: 12px; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.5px; opacity: 0.7;
+        }
+        .rcc-icon { font-size: 16px; }
+        .rcc-body { display: flex; flex-direction: column; gap: 10px; }
+        .rcc-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 14px;
+            background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent);
+            border: 1px solid transparent;
+            border-radius: 10px;
+            transition: background 0.2s ease, border-color 0.2s ease;
+        }
+        .rcc-label { font-size: 13px; opacity: 0.75; }
+        .rcc-value { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        /* 临近重置高亮（< 30min 且 > 0）：warning 色调，强化感知 */
+        .rcc-countdown-urgent {
+            background: color-mix(in srgb, var(--warning) 12%, transparent);
+            border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+        }
+        .rcc-countdown-urgent .rcc-value { color: var(--warning); }
+        /* ===== T15 END ===== */
+
         /* Toast */
         .toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 12px; font-size: 14px; font-weight: 500; z-index: 9999; backdrop-filter: blur(10px); color: var(--vscode-button-foreground); border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent); animation: toastIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; display: flex; align-items: center; gap: 8px; }
         .toast.success { background: color-mix(in srgb, var(--success) 85%, transparent); box-shadow: 0 8px 20px color-mix(in srgb, var(--success) 20%, transparent); }
@@ -348,6 +475,23 @@ function buildStyles(): string {
         .trend-controls { display: flex; gap: 8px; margin-bottom: 12px; }
         .btn-small { padding: 5px 12px; font-size: 12px; border-radius: 8px; cursor: pointer; }
         .btn-small.active { background: var(--primary); color: var(--vscode-button-foreground); }
+        /* T12: 趋势 Tab 切换（百分比 / 绝对用量 / 24h 指标） */
+        .trend-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+        .trend-tab { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); color: var(--fg); border: 1px solid var(--glass-border); }
+        .trend-tab.active { background: var(--primary); color: var(--vscode-button-foreground); border-color: var(--primary); }
+
+        /* T14: 多 Key 横向对比 */
+        .multi-compare-area { margin-top: 20px; padding: 20px; background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 14px; animation: expandIn 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+        .multi-compare-area h4 { font-size: 15px; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+        .compare-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+        .compare-card { padding: 14px; background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent); border: 1px solid var(--glass-border); border-radius: 10px; transition: transform 0.2s ease; }
+        .compare-card:hover { transform: translateY(-2px); }
+        .compare-card.no-history { opacity: 0.5; }
+        .cc-name { font-size: 13px; font-weight: 700; margin-bottom: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cc-pct { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 8px; }
+        .cc-row { display: flex; justify-content: space-between; font-size: 11px; opacity: 0.7; margin-top: 4px; }
+        .cc-row strong { font-weight: 700; opacity: 1; }
+        .cc-empty { font-size: 12px; opacity: 0.5; text-align: center; padding: 8px 0; }
 
         /* ===== T21: 骨架屏 ===== */
         .skeleton { background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); border-radius: 6px; animation: skeleton-pulse 1.5s ease-in-out infinite; }
@@ -397,9 +541,13 @@ function buildBody(): string {
         <div id="summarySection" class="summary-section" style="display:none;">
             <div class="summary-header">
                 <h3>📊 全局汇总</h3>
-                <button class="btn btn-secondary" id="btnRefreshAll">🔄 刷新所有</button>
+                <div style="display:flex; gap:8px;">
+                    <button class="btn btn-secondary" id="btnMultiCompare">🔑 横向对比</button>
+                    <button class="btn btn-secondary" id="btnRefreshAll">🔄 刷新所有</button>
+                </div>
             </div>
             <div id="summaryStats" class="summary-stats"></div>
+            <div id="multiCompareArea" class="multi-compare-area" style="display:none;"></div>
         </div>
         <div id="keyList">
             <div class="empty-state">加载中...</div>
@@ -434,12 +582,33 @@ function buildScript(): string {
             console.warn('[Webview] Chart.js 内联执行失败，图表功能降级:', e);
         }
 
+        // === Dashboard Renderer 内联注入（T1 提取自原内联 buildDashboard 函数）===
+        // 构建期读取 out/ui/dashboardRenderer.js 编译产物（CommonJS 模块）。
+        // 包裹在 IIFE 中模拟 CommonJS exports，把 buildDashboard / LAYOUT_VERSION 提到 window 全局。
+        // 读取失败时 DASHBOARD_RENDERER_CODE 为空串，IIFE 不挂任何全局，下方调用会报 ReferenceError
+        // （由 queryResult handler 显式 typeof 守卫，降级为错误卡片）。
+        try {
+            (function() {
+                var exports = {};
+                var module = { exports: exports };
+                ${DASHBOARD_RENDERER_CODE}
+                window.buildDashboard = exports.buildDashboard;
+                window.LAYOUT_VERSION = exports.LAYOUT_VERSION;
+            })();
+        } catch (e) {
+            console.error('[Webview] Dashboard Renderer 内联执行失败，看板渲染不可用:', e);
+        }
+
         const vscode = acquireVsCodeApi();
         // 套餐共享规则(由扩展侧 plans.ts 知识库同步，保持单一事实源)
         const PLAN_COMMON = ${planCommonLiteral};
 
         // T19: 图表注册表 + 趋势范围状态（每个 Key 一组 chart 实例，切换 Key / 重渲染前销毁避免泄漏）
         var currentTrendRange = '24h';
+        // T12: 趋势 Tab 状态（percentage=百分比 / absolute=绝对用量 / metrics=24h 指标）
+        var currentTrendTab = 'percentage';
+        // T12: 缓存最近一次 historyResult 的 points，Tab 切换时无需重新请求
+        var lastTrendPoints = {};
         var chartRegistry = {};
         function destroyCharts(name) { (chartRegistry[name] || []).forEach(function(c) { try { c.destroy(); } catch(e) {} }); chartRegistry[name] = []; }
         function regChart(name, chart) { if (!chartRegistry[name]) { chartRegistry[name] = []; } chartRegistry[name].push(chart); }
@@ -452,6 +621,18 @@ function buildScript(): string {
         var btnRefreshAll = document.getElementById('btnRefreshAll');
         if (btnRefreshAll) {
             btnRefreshAll.addEventListener('click', refreshAll);
+        }
+        // T14: 多 Key 横向对比入口（只读 JSONL，不并发实时查询避免 429）
+        var btnMultiCompare = document.getElementById('btnMultiCompare');
+        if (btnMultiCompare) {
+            btnMultiCompare.addEventListener('click', function() {
+                var area = document.getElementById('multiCompareArea');
+                if (area) {
+                    area.style.display = 'block';
+                    area.innerHTML = '<div class="cc-empty">⏳ 加载历史对比中...</div>';
+                }
+                vscode.postMessage({ command: 'requestMultiKeyCompare', range: currentTrendRange });
+            });
         }
         document.getElementById('iKey').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') addKey();
@@ -482,6 +663,24 @@ function buildScript(): string {
                     btn.parentElement.querySelectorAll('.trend-toggle').forEach(function(b) { b.classList.remove('active'); });
                     btn.classList.add('active');
                     vscode.postMessage({ command: 'requestHistory', key: trOwner, range: currentTrendRange });
+                }
+                return;
+            }
+
+            // T12: 趋势 Tab 切换（percentage / absolute / metrics），前端本地重渲染（不重新请求）
+            // 切换前 destroyCharts 销毁旧 chart 实例，避免 Chart.js 实例泄漏 + canvas 复用报错
+            if (action === 'toggleTrendTab') {
+                currentTrendTab = btn.dataset.tab;
+                var tabArea = btn.closest('.result-area');
+                var tabOwner = tabArea ? tabArea.dataset.owner : null;
+                if (tabOwner) {
+                    btn.parentElement.querySelectorAll('.trend-tab').forEach(function(b) { b.classList.remove('active'); });
+                    btn.classList.add('active');
+                    var cached = lastTrendPoints[tabOwner];
+                    if (cached && cached.length > 0) {
+                        destroyCharts(tabOwner);
+                        renderTrendChart(tabOwner, cached);
+                    }
                 }
                 return;
             }
@@ -667,11 +866,16 @@ function buildScript(): string {
                 container.innerHTML = '<div class="empty-state">暂无 API Key，请在上方添加 ✨</div>';
                 return;
             }
-            // 保存现有查询结果
+            // 保存现有查询结果（含布局版本，renderKeyList 重建 DOM 后用于决定是否恢复）
+            // T1: data-layout-version 由 renderKeyRow 写入 result-area；保存快照里同时记录
+            //     生成此 innerHTML 时的布局版本，恢复时与当前 LAYOUT_VERSION 比对，不一致丢弃。
             var savedResults = {};
             container.querySelectorAll('.result-area').forEach(function(el) {
                 if (el.innerHTML.trim()) {
-                    savedResults[el.dataset.owner] = el.innerHTML;
+                    savedResults[el.dataset.owner] = {
+                        html: el.innerHTML,
+                        version: el.dataset.layoutVersion
+                    };
                 }
             });
 
@@ -702,11 +906,16 @@ function buildScript(): string {
 
             container.innerHTML = html;
             // 恢复查询结果(纯 dataset.owner 遍历匹配，杜绝选择器字符串拼接)
+            // T1: 版本守卫——保存快照的 data-layout-version 与当前 LAYOUT_VERSION 不一致时丢弃，
+            //     不恢复旧布局（避免新代码渲染旧结构导致 UI 错乱）。被丢弃的 owner 显示为空，
+            //     由用户重新查询触发新版本渲染。
             var areas = container.querySelectorAll('.result-area');
             Object.keys(savedResults).forEach(function(owner) {
                 for (var i = 0; i < areas.length; i++) {
                     if (areas[i].dataset.owner === owner) {
-                        areas[i].innerHTML = savedResults[owner];
+                        if (savedResults[owner].version === LAYOUT_VERSION) {
+                            areas[i].innerHTML = savedResults[owner].html;
+                        }
                         break;
                     }
                 }
@@ -729,100 +938,13 @@ function buildScript(): string {
             html += '<button class="btn btn-query" data-action="queryKey">🔍 查询</button>';
             html += '<button class="btn btn-del" data-action="removeKey">✕</button>';
             html += '</div></div>';
-            html += '<div class="result-area" data-owner="' + name + '"></div>';
+            html += '<div class="result-area" data-owner="' + name + '" data-layout-version="' + LAYOUT_VERSION + '"></div>';
             return html;
         }
 
-        function buildDashboard(d) {
-            var colorObj = getColorInfo(d.tokenPercentage || 0);
-            // planInfo 由扩展侧 plans.ts 知识库匹配后填充，前端直接读取展示
-            var pi = d.planInfo;
-            var planDisplay = pi ? pi.displayName : (d.planLevel ? d.planLevel.toUpperCase() : 'STANDARD');
-            var html = '<div class="dashboard" style="--ring-color: ' + colorObj.hex + '">';
-            html += '<div class="dash-top"><h3>📊 资源看板 <span class="plan-pill">' + esc(planDisplay) + '</span></h3><div class="dash-update">最新同步: ' + esc(d.queryTime) + '</div></div>';
-
-            // 套餐详情卡片(有 planInfo 时展示完整权益)
-            if (pi) {
-                html += '<div class="plan-card">';
-                html += '<div class="plan-head"><span class="plan-badge">🏆 ' + esc(pi.displayName) + '</span><span class="plan-price">¥' + pi.priceMonthly + '/月</span></div>';
-                html += '<div class="plan-desc">' + esc(pi.description) + '</div>';
-                html += '<div class="plan-grid">';
-                html += '<div class="plan-cell"><div class="cd-label">用量倍数</div><div class="cd-val">' + pi.multiplier + '× Lite</div></div>';
-                html += '<div class="plan-cell"><div class="cd-label">MCP 月配额</div><div class="cd-val">' + fmt(pi.mcpMonthlyQuota) + ' 次</div></div>';
-                html += '<div class="plan-cell"><div class="cd-label">支持模型</div><div class="cd-val" style="font-size:13px">' + PLAN_COMMON.models.join(' / ') + '</div></div>';
-                html += '</div>';
-                html += '<div class="plan-tip">⚡ ' + esc(PLAN_COMMON.highTierMultiplier) + '<br>📅 ' + esc(PLAN_COMMON.usageMechanism) + ' · ' + esc(PLAN_COMMON.monthlyValueNote) + '</div>';
-                html += '</div>';
-            }
-
-            // 配额不可用提示(quotaAvailable=false 时不展示可能误导的百分比)
-            if (!d.quotaAvailable) {
-                html += '<div class="quota-unavailable">⚠️ 配额接口请求失败，百分比数据暂不可靠，请稍后重新查询</div>';
-            } else {
-                var p = Math.round(d.tokenPercentage || 0);
-                // 多环嵌套：内→外 = 5h → 周 → MCP（老套餐无 weekly/mcp 时自动降级为单环/双环）
-                var rings = [];
-                rings.push({ pct: d.tokenPercentage || 0, r: 50, label: '5h' });
-                if (d.weeklyPercentage !== undefined) {
-                    rings.push({ pct: d.weeklyPercentage, r: 62, label: '周' });
-                }
-                if (d.mcpPercentage !== undefined) {
-                    rings.push({ pct: d.mcpPercentage, r: 74, label: 'MCP' });
-                }
-                var ringSvg = '<svg class="ring-svg" width="180" height="180" viewBox="0 0 180 180">';
-                rings.forEach(function(ring) {
-                    var circ = 2 * Math.PI * ring.r;
-                    var ringColor = getColorInfo(ring.pct).hex;
-                    var targetOffset = (circ * (1 - ring.pct / 100)).toFixed(2);
-                    // 背景环（灰底）
-                    ringSvg += '<circle class="ring-circle ring-bg" cx="90" cy="90" r="' + ring.r + '"/>';
-                    // 前景环（初始 dashoffset=周长 全隐藏，data-target-offset 存目标值，入场动画时设置）
-                    ringSvg += '<circle class="ring-circle ring-fg" data-target-offset="' + targetOffset + '" cx="90" cy="90" r="' + ring.r + '" stroke="' + ringColor + '" stroke-dasharray="' + circ.toFixed(2) + '" stroke-dashoffset="' + circ.toFixed(2) + '"/>';
-                });
-                ringSvg += '</svg>';
-
-                html += '<div class="hero-stats"><div class="ring-wrapper">';
-                html += ringSvg;
-                html += '<div class="ring-content"><div class="ring-val" style="color:' + colorObj.hex + '">' + p + '%</div><div class="ring-label">5h 配额</div></div>';
-                html += '</div>';
-                html += '<div style="flex:1; display:flex; flex-direction:column; gap:20px; padding-left:24px; border-left:1px solid color-mix(in srgb, var(--vscode-foreground) 5%, transparent);">';
-                html += '<div><div class="cd-label">已用 Token</div><div class="cd-val">' + fmt(d.tokenUsed) + '</div><div class="cd-sub">配额上限 ' + fmt(d.tokenTotal) + '</div></div>';
-                html += '<div><div class="cd-label">⏳ 下次重置倒计时</div><div class="cd-val">' + resetTxt(d.nextResetTime) + '</div></div>';
-                // 多环图例（仅多环时显示，帮助区分各环含义）
-                if (rings.length > 1) {
-                    html += '<div class="ring-legend">';
-                    rings.forEach(function(ring) {
-                        var lc = getColorInfo(ring.pct).hex;
-                        html += '<div class="ring-legend-item"><span class="ring-legend-dot" style="background:' + lc + '"></span>' + esc(ring.label) + ' 配额 ' + Math.round(ring.pct) + '%</div>';
-                    });
-                    html += '</div>';
-                }
-                html += '</div></div>';
-            }
-
-            html += '<div class="metrics-grid">';
-            if (d.weeklyPercentage !== undefined) {
-                var wp = Math.round(d.weeklyPercentage); var cW = getColorInfo(wp);
-                html += '<div class="card-cell full"><div class="cd-label">📅 周限额周期</div><div class="cd-val">' + wp + '%</div><div class="cd-sub">周重置倒计时: ' + resetTxt(d.weeklyNextResetTime) + '</div><div class="progress-track"><div class="progress-bar" data-width="' + wp + '%" style="width:0; background:' + cW.hex + '"></div></div></div>';
-            }
-            if (d.mcpPercentage !== undefined) {
-                var mp = Math.round(d.mcpPercentage); var cM = getColorInfo(mp);
-                html += '<div class="card-cell full"><div class="cd-label">📦 MCP 月度资源池</div><div class="cd-val">' + mp + '%</div><div class="cd-sub">已用 ' + fmt(d.mcpCurrentValue) + ' / 总量 ' + fmt(d.mcpTotal) + '</div><div class="progress-track"><div class="progress-bar" data-width="' + mp + '%" style="width:0; background:' + cM.hex + '"></div></div></div>';
-            }
-            html += '<div class="card-cell"><div class="cd-label">🤖 模型调用 (24h)</div><div class="cd-val">' + fmt(d.modelCallCount) + '</div><div class="cd-sub">消耗 Token: ' + fmt(d.modelTokensUsage) + '</div></div>';
-            html += '<div class="card-cell"><div class="cd-label">🔍 工具调用 (24h)</div><div class="cd-val">' + fmt((d.networkSearchCount || 0) + (d.webReadCount || 0)) + '</div><div class="cd-sub">搜索 ' + fmt(d.networkSearchCount) + ' | 抓取 ' + fmt(d.webReadCount) + '</div></div>';
-            html += '</div>';
-            // T15-UI: 预测区块占位（查询渲染后由 queryResult handler 发 requestPrediction，收到 predictionResult 填充）
-            if (d.modelUsageList && d.modelUsageList.length > 0) {
-                html += '<div class="charts-section"><h4>📊 模型调用分布（24h）</h4><div class="chart-row"><div><canvas class="chart-model-bar"></canvas></div><div><canvas class="chart-model-pie"></canvas></div></div></div>';
-            } else {
-                html += '<div class="charts-section"><h4>📊 模型调用分布（24h）</h4><p class="muted">暂无模型调用数据</p></div>';
-            }
-            html += '<div class="trend-section"><h4>📈 历史趋势</h4><div class="trend-controls"><button class="btn btn-small trend-toggle active" data-action="toggleRange" data-range="24h">24小时</button><button class="btn btn-small trend-toggle" data-action="toggleRange" data-range="7d">7天</button></div><canvas class="chart-trend"></canvas></div>';
-            html += '<div class="prediction-area"><span class="muted">📊 预测加载中...</span></div>';
-            html += '</div>';
-            return { html: html };
-        }
+        // buildDashboard 已迁移到 src/ui/dashboardRenderer.ts（T1 提取）。
+        // 编译产物 out/ui/dashboardRenderer.js 由上方 DASHBOARD_RENDERER_CODE 注入到 window.buildDashboard。
+        // 调用方在 queryResult handler 中直接使用 window.buildDashboard（返回 HTML 字符串，非 {html} 对象）。
 
         window.addEventListener('message', function(e) {
             var msg = e.data;
@@ -839,8 +961,15 @@ function buildScript(): string {
             if (msg.command === 'queryResult') {
                 var el = findResultArea(msg.name);
                 if (el) {
-                    var result = buildDashboard(msg.data);
-                    el.innerHTML = result.html;
+                    // T1: buildDashboard 已迁移至 src/ui/dashboardRenderer.ts，通过 DASHBOARD_RENDERER_CODE 注入。
+                    // 新签名直接返回 HTML 字符串（旧版返回 {html}），并显式接收 PLAN_COMMON 参数（保持单一事实源）。
+                    // typeof 守卫：dashboardRenderer.js 注入失败时降级为错误卡片，避免 ReferenceError 中断后续消息处理。
+                    if (typeof window.buildDashboard !== 'function') {
+                        el.innerHTML = '<div class="error-card"><p>❌ 看板渲染器加载失败（dashboardRenderer 未注入），请重启面板</p></div>';
+                        restoreQueryBtn(msg.name);
+                        return;
+                    }
+                    el.innerHTML = window.buildDashboard(msg.data, PLAN_COMMON);
                     el.style.maxHeight = '2000px';
                     // 延迟触发动画：遍历所有 .ring-fg（多环嵌套），按各自 data-target-offset 设置
                     setTimeout(function() {
@@ -900,25 +1029,156 @@ function buildScript(): string {
                         '</div>';
                 }
             }
+            // T11: 三指标预测结果渲染（predictAll 一次推送 5h/周/MCP 三项）。
+            // 前端按 name 定位 result-area，分别填充三张卡的 .qc-rate[data-metric] 元素，
+            // 同时用 p5h 填充 .prediction-area（5h ETA，迁移自旧 predictionResult handler）。
+            // Prediction.kind 三分支：
+            //   estimate     → +X%/h（消耗上升，附样本量；slopePerHour 仅此分支定义）
+            //   insufficient → 数据不足（点数不够）
+            //   noTrend      → 消耗平稳（斜率≤0）
+            if (msg.command === 'prediction3Result') {
+                var area3 = findResultArea(msg.name);
+                if (area3) {
+                    var preds = { '5h': msg.p5h, 'weekly': msg.pWeekly, 'mcp': msg.pMcp };
+                    Object.keys(preds).forEach(function(metric) {
+                        var rateEl = area3.querySelector('.qc-rate[data-metric="' + metric + '"]');
+                        if (!rateEl) return;
+                        var p = preds[metric];
+                        if (p.kind === 'estimate') {
+                            rateEl.innerHTML = '<span class="rate-up">+' + p.slopePerHour.toFixed(1) + '%/h</span>'
+                                + '<span class="rate-meta">基于 ' + p.basedOnPoints + ' 点</span>';
+                        } else if (p.kind === 'insufficient') {
+                            rateEl.innerHTML = '<span class="rate-muted">数据不足</span>';
+                        } else {
+                            rateEl.innerHTML = '<span class="rate-muted">消耗平稳</span>';
+                        }
+                    });
+                    // 5h ETA 同步填 .prediction-area（保留原 predictionResult 视觉）
+                    var pEl3 = area3.querySelector('.prediction-area');
+                    if (pEl3) {
+                        var p5 = msg.p5h;
+                        if (p5.kind === 'insufficient') {
+                            pEl3.innerHTML = '<span class="muted">📊 数据不足（' + p5.basedOnPoints + ' 点），暂无预测</span>';
+                        } else if (p5.kind === 'noTrend') {
+                            pEl3.innerHTML = '<span class="muted">📊 用量平稳，暂无耗尽风险</span>';
+                        } else {
+                            var hours3 = Math.floor(p5.etaMs / 3600000);
+                            var mins3 = Math.floor((p5.etaMs % 3600000) / 60000);
+                            var conf3 = p5.confidence === 'low' ? '（低置信度）' : '';
+                            var timeStr3 = hours3 > 0 ? (hours3 + 'h ' + mins3 + 'm') : (mins3 + 'm');
+                            pEl3.innerHTML = '<div class="prediction-card">' +
+                                '<span class="prediction-eta">⏱ 约 ' + timeStr3 + ' 后达 100%</span>' +
+                                '<span class="prediction-conf">' + conf3 + '</span>' +
+                                '<span class="prediction-warn">⚠ 仅供参考</span>' +
+                                '</div>';
+                        }
+                    }
+                }
+            }
             // T16: 汇总结果渲染
             if (msg.command === 'summaryResult') {
                 renderSummary(msg.stats);
             }
-            // T19: 历史趋势结果渲染（折线图：5h / 周 / MCP 三条线，按数据有无自动选择）
+            // T12: 历史趋势结果渲染（多 Tab：百分比 / 绝对用量 / 24h 指标）。
+            // 缓存 points 供 Tab 切换时本地重渲染（避免重复请求 API），首次渲染由 renderTrendChart 按 currentTrendTab 选择 dataset。
+            // destroyCharts(name) 已在 queryResult handler 调用（L897），此处切换 Tab 时也由事件委托分支调用。
             if (msg.command === 'historyResult') {
                 var hArea = findResultArea(msg.name);
                 if (!hArea) return;
+                if (!msg.points || msg.points.length === 0) {
+                    destroyCharts(msg.name);
+                    var tCanvas0 = hArea.querySelector('.chart-trend');
+                    if (tCanvas0) tCanvas0.style.display = 'none';
+                    var tSec0 = hArea.querySelector('.trend-section');
+                    if (tSec0 && !tSec0.querySelector('.trend-empty')) {
+                        tSec0.insertAdjacentHTML('beforeend', '<p class="muted trend-empty">暂无历史数据，将在使用后积累</p>');
+                    }
+                    return;
+                }
+                lastTrendPoints[msg.name] = msg.points;
                 destroyCharts(msg.name);
-                var tCanvas = hArea.querySelector('.chart-trend');
-                if (!tCanvas || typeof Chart === 'undefined') return;
-                if (!msg.points || msg.points.length === 0) { tCanvas.style.display = 'none'; tCanvas.parentElement.insertAdjacentHTML('beforeend', '<p class="muted">暂无历史数据，将在使用后积累</p>'); return; }
-                var ds = [{ label: '5h %', data: msg.points.map(function(p){return p.pct5h;}), borderColor: '#2ea043', fill: false, tension: 0.3 }];
-                if (msg.points.some(function(p){return p.pctWeekly != null;})) ds.push({ label: '周限额 %', data: msg.points.map(function(p){return p.pctWeekly;}), borderColor: '#dbab09', fill: false, tension: 0.3 });
-                if (msg.points.some(function(p){return p.pctMcp != null;})) ds.push({ label: 'MCP %', data: msg.points.map(function(p){return p.pctMcp;}), borderColor: '#a371f7', fill: false, tension: 0.3 });
-                regChart(msg.name, new Chart(tCanvas, { type: 'line', data: { labels: msg.points.map(function(p){return new Date(p.ts).toLocaleString();}), datasets: ds }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 }, x: { ticks: { maxTicksLimit: 8 } } }, plugins: { legend: { position: 'bottom' } } } }));
+                renderTrendChart(msg.name, msg.points);
+            }
+            // T14: 多 Key 横向对比结果渲染（横向并排卡片，无历史 Key 标注"无历史"）
+            if (msg.command === 'multiCompareResult') {
+                renderMultiCompare(msg.series);
             }
             if (msg.command === 'toast') toast(msg.text, msg.type);
         });
+
+        // T12: 趋势图渲染（按 currentTrendTab 选择 dataset，老数据无新字段时 spanGaps:true 兜底跳过 undefined 点）
+        // 三 Tab：
+        //   percentage - 5h/周/MCP 三条百分比线（0-100 固定 Y 轴，原 T19 实现）
+        //   absolute   - used5h 线（total5h 恒 40M 兜底，是反推值，趋势只反映 percentage 变化，注释说明）
+        //   metrics    - callCount/tokensUsage/searchCount/webReadCount 四线（24h 指标趋势，老数据无字段→undefined→spanGaps 跳过）
+        function renderTrendChart(name, points) {
+            var area = findResultArea(name);
+            if (!area) return;
+            var canvas = area.querySelector('.chart-trend');
+            if (!canvas || typeof Chart === 'undefined') return;
+            canvas.style.display = 'block';
+            var empty = area.querySelector('.trend-empty');
+            if (empty) empty.remove();
+            var labels = points.map(function(p) { return new Date(p.ts).toLocaleString(); });
+            var ds = [];
+            if (currentTrendTab === 'percentage') {
+                ds.push({ label: '5h %', data: points.map(function(p){return p.pct5h;}), borderColor: '#2ea043', fill: false, tension: 0.3, spanGaps: true });
+                if (points.some(function(p){return p.pctWeekly != null;})) ds.push({ label: '周限额 %', data: points.map(function(p){return p.pctWeekly;}), borderColor: '#dbab09', fill: false, tension: 0.3, spanGaps: true });
+                if (points.some(function(p){return p.pctMcp != null;})) ds.push({ label: 'MCP %', data: points.map(function(p){return p.pctMcp;}), borderColor: '#a371f7', fill: false, tension: 0.3, spanGaps: true });
+            } else if (currentTrendTab === 'absolute') {
+                // T2 约束：5h tokenTotal 永远 40M 兜底（API 不返回绝对值），used5h 是反推值。
+                // 此线趋势只反映 percentage 变化（total 恒定），仅供观察绝对量级，非真实消耗速率。
+                ds.push({ label: '5h 已用 Token', data: points.map(function(p){return p.used5h;}), borderColor: '#3b82f6', fill: false, tension: 0.3, spanGaps: true });
+                ds.push({ label: '5h 配额上限 (兜底)', data: points.map(function(p){return p.total5h;}), borderColor: '#3b82f6', borderDash: [5,5], fill: false, tension: 0, spanGaps: true });
+            } else if (currentTrendTab === 'metrics') {
+                // 24h 指标趋势（老 JSONL 无 callCount 等字段 → undefined → spanGaps 跳过）
+                ds.push({ label: '模型调用 (24h)', data: points.map(function(p){return p.callCount;}), borderColor: '#007acc', fill: false, tension: 0.3, spanGaps: true });
+                ds.push({ label: 'Token 产出 (24h)', data: points.map(function(p){return p.tokensUsage;}), borderColor: '#2ea043', fill: false, tension: 0.3, spanGaps: true });
+                ds.push({ label: '网络搜索 (24h)', data: points.map(function(p){return p.searchCount;}), borderColor: '#dbab09', fill: false, tension: 0.3, spanGaps: true });
+                ds.push({ label: 'Web 读取 (24h)', data: points.map(function(p){return p.webReadCount;}), borderColor: '#f97316', fill: false, tension: 0.3, spanGaps: true });
+            }
+            var yMax = currentTrendTab === 'percentage' ? 100 : undefined;
+            regChart(name, new Chart(canvas, {
+                type: 'line',
+                data: { labels: labels, datasets: ds },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, max: yMax }, x: { ticks: { maxTicksLimit: 8 } } },
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            }));
+        }
+
+        // T14: 多 Key 横向对比卡片渲染（只读 JSONL，无明文 key，无历史 Key 显示"无历史"）
+        function renderMultiCompare(series) {
+            var area = document.getElementById('multiCompareArea');
+            if (!area) return;
+            area.style.display = 'block';
+            if (!series || series.length === 0) {
+                area.innerHTML = '<div class="cc-empty">暂无 Key 历史数据</div>';
+                return;
+            }
+            var html = '<h4>🔑 多 Key 横向对比 <span class="cd-sub">（基于历史采样，非实时）</span></h4>';
+            html += '<div class="compare-cards">';
+            series.forEach(function(s) {
+                // 后端无历史时 pct5h=-1 哨兵（类型必填），这里 < 0 视为无历史
+                var hasData = (typeof s.pct5h === 'number' && s.pct5h >= 0);
+                var cardCls = hasData ? 'compare-card' : 'compare-card no-history';
+                html += '<div class="' + cardCls + '">';
+                html += '<div class="cc-name">' + esc(s.name) + '</div>';
+                if (!hasData) {
+                    html += '<div class="cc-empty">无历史</div>';
+                } else {
+                    var c = getColorInfo(s.pct5h);
+                    html += '<div class="cc-pct" style="color:' + c.hex + '">' + Math.round(s.pct5h) + '%</div>';
+                    html += '<div class="cc-row"><span>周限额</span><strong>' + (s.pctWeekly != null ? Math.round(s.pctWeekly) + '%' : '-') + '</strong></div>';
+                    html += '<div class="cc-row"><span>MCP</span><strong>' + (s.pctMcp != null ? Math.round(s.pctMcp) + '%' : '-') + '</strong></div>';
+                }
+                html += '</div>';
+            });
+            html += '</div>';
+            area.innerHTML = html;
+        }
 
         function restoreQueryBtn(name) {
             // 安全：用 dataset.name 遍历比对，避免 CSS 选择器字符串拼接注入
