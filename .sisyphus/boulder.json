@@ -1,241 +1,107 @@
 {
   "schema_version": 2,
-  "active_work_id": "optimize-and-beautify-171b8fd9",
+  "active_work_id": "webview-dashboard-revamp-a3f2c81",
   "works": {
     "optimize-and-beautify-171b8fd9": {
       "work_id": "optimize-and-beautify-171b8fd9",
       "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
       "plan_name": "optimize-and-beautify",
-      "status": "active",
+      "status": "completed",
       "started_at": "2026-07-30T16:20:19.115Z",
-      "updated_at": "2026-07-31T00:49:18.616Z",
+      "ended_at": "2026-07-31T00:51:46.982Z",
+      "elapsed_ms": 30687867,
       "session_ids": [
         "ses_04c555e49ffeSjXrfx48VNE10b"
       ],
+      "agent": "atlas",
+      "task_sessions_summary": "8 tasks completed (todo:1,5,6,8,11,13,15 + final-wave:f1)"
+    },
+    "webview-dashboard-revamp-a3f2c81": {
+      "work_id": "webview-dashboard-revamp-a3f2c81",
+      "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\webview-dashboard-revamp.md",
+      "plan_name": "webview-dashboard-revamp",
+      "status": "completed",
+      "started_at": "2026-07-31T15:59:56.829Z",
+      "updated_at": "2026-08-01T03:10:21.667Z",
+      "session_ids": [
+        "ses_047711164ffe1GCnWqasBguN31"
+      ],
       "session_origins": {
-        "ses_04c555e49ffeSjXrfx48VNE10b": "direct"
+        "ses_047711164ffe1GCnWqasBguN31": "direct"
       },
       "agent": "atlas",
       "task_sessions": {
         "todo:1": {
           "task_key": "todo:1",
           "task_label": "1",
-          "task_title": "**架构决策落地 — 历史存储层抽象 + 采样/降采样策略固化**",
-          "session_id": "ses_04c278aadffelzQMcxr1xSiJVs",
+          "task_title": "提取 buildDashboard 为可测 TS 模块 + 引入 data-layout-version",
+          "session_id": "ses_04714a17fffekduep51gDZ7I2l",
           "agent": "Sisyphus-Junior",
           "category": "deep",
-          "started_at": "2026-07-30T16:24:37.868Z",
+          "updated_at": "2026-07-31T16:14:51.496Z",
+          "started_at": "2026-07-31T16:11:40.581Z",
           "status": "completed",
-          "updated_at": "2026-07-30T16:36:20.277Z",
-          "ended_at": "2026-07-30T16:36:20.276Z",
-          "elapsed_ms": 702408
+          "ended_at": "2026-07-31T16:14:51.496Z",
+          "elapsed_ms": 190915
         },
         "todo:5": {
           "task_key": "todo:5",
           "task_label": "5",
-          "task_title": "**types.ts 收紧 — 联合类型 + 必返字段 + 抽取 modelUsageList**",
-          "session_id": "ses_04c1d3400ffeZZm8wJ8CM7kuUo",
-          "agent": "Sisyphus-Junior",
-          "category": "quick",
-          "updated_at": "2026-07-30T16:39:09.362Z",
-          "started_at": "2026-07-30T16:38:15.429Z",
-          "status": "completed",
-          "ended_at": "2026-07-30T16:39:09.362Z",
-          "elapsed_ms": 53933
-        },
-        "todo:6": {
-          "task_key": "todo:6",
-          "task_label": "6",
-          "task_title": "**ConfigManager 抽取 — 共享配置访问层**",
-          "session_id": "ses_04c1a5da0ffe1OzJZb8XoiGkDk",
-          "agent": "Sisyphus-Junior",
-          "category": "quick",
-          "updated_at": "2026-07-30T16:45:11.019Z",
-          "started_at": "2026-07-30T16:41:39.662Z",
-          "status": "completed",
-          "ended_at": "2026-07-30T16:45:11.019Z",
-          "elapsed_ms": 211357
-        },
-        "todo:8": {
-          "task_key": "todo:8",
-          "task_label": "8",
-          "task_title": "**UsageService 抽取 — 统一数据获取 + 缓存 + 历史采样写入**",
-          "session_id": "ses_04c152250ffedC18qySK7T4hYh",
+          "task_title": "dashboardRenderer snapshot 测试基线（mock Chart.js）",
+          "session_id": "ses_0470a1b9affeiwEct5EJu1mchu",
           "agent": "Sisyphus-Junior",
           "category": "deep",
-          "updated_at": "2026-07-30T16:48:47.279Z",
-          "started_at": "2026-07-30T16:48:12.929Z",
+          "updated_at": "2026-07-31T16:20:10.964Z",
+          "started_at": "2026-07-31T16:17:58.774Z",
           "status": "completed",
-          "ended_at": "2026-07-30T16:48:47.279Z",
-          "elapsed_ms": 34350
-        },
-        "todo:11": {
-          "task_key": "todo:11",
-          "task_label": "11",
-          "task_title": "**webview.ts 拆分 — WebviewManager + HtmlTemplateBuilder（前端 JS 保持内联）**",
-          "session_id": "ses_04c118184ffeKRq3PkhBG6SENp",
-          "agent": "Sisyphus-Junior",
-          "category": "deep",
-          "updated_at": "2026-07-30T16:57:05.910Z",
-          "started_at": "2026-07-30T16:55:57.392Z",
-          "status": "completed",
-          "ended_at": "2026-07-30T16:57:05.910Z",
-          "elapsed_ms": 68518
-        },
-        "todo:13": {
-          "task_key": "todo:13",
-          "task_label": "13",
-          "task_title": "**数据导出 — CSV（带 BOM）+ JSON + showSaveDialog**",
-          "session_id": "ses_04b3273e9ffe8LNZ8LZVh5piPR",
-          "agent": "Sisyphus-Junior",
-          "category": "unspecified-high",
-          "updated_at": "2026-07-30T20:58:44.142Z",
-          "started_at": "2026-07-30T20:57:51.703Z",
-          "status": "completed",
-          "ended_at": "2026-07-30T20:58:44.142Z",
-          "elapsed_ms": 52439
-        },
-        "todo:15": {
-          "task_key": "todo:15",
-          "task_label": "15",
-          "task_title": "**用量耗尽预测 — 线性外推 + 不确定性标注 + 数据不足拒绝**",
-          "session_id": "ses_04b2d11d1ffeg3rQQjNcdF4bt3",
-          "agent": "Sisyphus-Junior",
-          "category": "deep",
-          "updated_at": "2026-07-30T21:04:41.865Z",
-          "started_at": "2026-07-30T21:01:00.012Z",
-          "status": "completed",
-          "ended_at": "2026-07-30T21:04:41.865Z",
-          "elapsed_ms": 221853
-        },
-        "final-wave:f1": {
-          "task_key": "final-wave:f1",
-          "task_label": "F1",
-          "task_title": "**Plan Compliance Audit** — `oracle`",
-          "session_id": "ses_04a620a78ffekmek1iswXsr4SU",
-          "agent": "Sisyphus-Junior",
-          "category": "deep",
-          "updated_at": "2026-07-31T00:49:18.617Z",
-          "started_at": "2026-07-31T00:49:18.617Z",
-          "status": "running"
+          "ended_at": "2026-07-31T16:20:10.964Z",
+          "elapsed_ms": 132190
         }
-      }
+      },
+      "ended_at": "2026-08-01T03:10:21.667Z",
+      "elapsed_ms": 40224838
     }
   },
-  "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\optimize-and-beautify.md",
-  "started_at": "2026-07-30T16:20:19.115Z",
-  "status": "active",
-  "updated_at": "2026-07-31T00:49:18.616Z",
+  "active_plan": "F:\\program\\glm-usage-monitor-main\\.sisyphus\\plans\\webview-dashboard-revamp.md",
+  "started_at": "2026-07-31T15:59:56.829Z",
+  "updated_at": "2026-08-01T03:10:21.667Z",
+  "status": "completed",
   "session_ids": [
-    "ses_04c555e49ffeSjXrfx48VNE10b"
+    "ses_047711164ffe1GCnWqasBguN31"
   ],
   "session_origins": {
-    "ses_04c555e49ffeSjXrfx48VNE10b": "direct"
+    "ses_047711164ffe1GCnWqasBguN31": "direct"
   },
-  "plan_name": "optimize-and-beautify",
+  "plan_name": "webview-dashboard-revamp",
+  "agent": "atlas",
   "task_sessions": {
     "todo:1": {
       "task_key": "todo:1",
       "task_label": "1",
-      "task_title": "**架构决策落地 — 历史存储层抽象 + 采样/降采样策略固化**",
-      "session_id": "ses_04c278aadffelzQMcxr1xSiJVs",
+      "task_title": "提取 buildDashboard 为可测 TS 模块 + 引入 data-layout-version",
+      "session_id": "ses_04714a17fffekduep51gDZ7I2l",
       "agent": "Sisyphus-Junior",
       "category": "deep",
-      "started_at": "2026-07-30T16:24:37.868Z",
+      "updated_at": "2026-07-31T16:14:51.496Z",
+      "started_at": "2026-07-31T16:11:40.581Z",
       "status": "completed",
-      "updated_at": "2026-07-30T16:36:20.277Z",
-      "ended_at": "2026-07-30T16:36:20.276Z",
-      "elapsed_ms": 702408
+      "ended_at": "2026-07-31T16:14:51.496Z",
+      "elapsed_ms": 190915
     },
     "todo:5": {
       "task_key": "todo:5",
       "task_label": "5",
-      "task_title": "**types.ts 收紧 — 联合类型 + 必返字段 + 抽取 modelUsageList**",
-      "session_id": "ses_04c1d3400ffeZZm8wJ8CM7kuUo",
-      "agent": "Sisyphus-Junior",
-      "category": "quick",
-      "updated_at": "2026-07-30T16:39:09.362Z",
-      "started_at": "2026-07-30T16:38:15.429Z",
-      "status": "completed",
-      "ended_at": "2026-07-30T16:39:09.362Z",
-      "elapsed_ms": 53933
-    },
-    "todo:6": {
-      "task_key": "todo:6",
-      "task_label": "6",
-      "task_title": "**ConfigManager 抽取 — 共享配置访问层**",
-      "session_id": "ses_04c1a5da0ffe1OzJZb8XoiGkDk",
-      "agent": "Sisyphus-Junior",
-      "category": "quick",
-      "updated_at": "2026-07-30T16:45:11.019Z",
-      "started_at": "2026-07-30T16:41:39.662Z",
-      "status": "completed",
-      "ended_at": "2026-07-30T16:45:11.019Z",
-      "elapsed_ms": 211357
-    },
-    "todo:8": {
-      "task_key": "todo:8",
-      "task_label": "8",
-      "task_title": "**UsageService 抽取 — 统一数据获取 + 缓存 + 历史采样写入**",
-      "session_id": "ses_04c152250ffedC18qySK7T4hYh",
+      "task_title": "dashboardRenderer snapshot 测试基线（mock Chart.js）",
+      "session_id": "ses_0470a1b9affeiwEct5EJu1mchu",
       "agent": "Sisyphus-Junior",
       "category": "deep",
-      "updated_at": "2026-07-30T16:48:47.279Z",
-      "started_at": "2026-07-30T16:48:12.929Z",
+      "updated_at": "2026-07-31T16:20:10.964Z",
+      "started_at": "2026-07-31T16:17:58.774Z",
       "status": "completed",
-      "ended_at": "2026-07-30T16:48:47.279Z",
-      "elapsed_ms": 34350
-    },
-    "todo:11": {
-      "task_key": "todo:11",
-      "task_label": "11",
-      "task_title": "**webview.ts 拆分 — WebviewManager + HtmlTemplateBuilder（前端 JS 保持内联）**",
-      "session_id": "ses_04c118184ffeKRq3PkhBG6SENp",
-      "agent": "Sisyphus-Junior",
-      "category": "deep",
-      "updated_at": "2026-07-30T16:57:05.910Z",
-      "started_at": "2026-07-30T16:55:57.392Z",
-      "status": "completed",
-      "ended_at": "2026-07-30T16:57:05.910Z",
-      "elapsed_ms": 68518
-    },
-    "todo:13": {
-      "task_key": "todo:13",
-      "task_label": "13",
-      "task_title": "**数据导出 — CSV（带 BOM）+ JSON + showSaveDialog**",
-      "session_id": "ses_04b3273e9ffe8LNZ8LZVh5piPR",
-      "agent": "Sisyphus-Junior",
-      "category": "unspecified-high",
-      "updated_at": "2026-07-30T20:58:44.142Z",
-      "started_at": "2026-07-30T20:57:51.703Z",
-      "status": "completed",
-      "ended_at": "2026-07-30T20:58:44.142Z",
-      "elapsed_ms": 52439
-    },
-    "todo:15": {
-      "task_key": "todo:15",
-      "task_label": "15",
-      "task_title": "**用量耗尽预测 — 线性外推 + 不确定性标注 + 数据不足拒绝**",
-      "session_id": "ses_04b2d11d1ffeg3rQQjNcdF4bt3",
-      "agent": "Sisyphus-Junior",
-      "category": "deep",
-      "updated_at": "2026-07-30T21:04:41.865Z",
-      "started_at": "2026-07-30T21:01:00.012Z",
-      "status": "completed",
-      "ended_at": "2026-07-30T21:04:41.865Z",
-      "elapsed_ms": 221853
-    },
-    "final-wave:f1": {
-      "task_key": "final-wave:f1",
-      "task_label": "F1",
-      "task_title": "**Plan Compliance Audit** — `oracle`",
-      "session_id": "ses_04a620a78ffekmek1iswXsr4SU",
-      "agent": "Sisyphus-Junior",
-      "category": "deep",
-      "updated_at": "2026-07-31T00:49:18.617Z",
-      "started_at": "2026-07-31T00:49:18.617Z",
-      "status": "running"
+      "ended_at": "2026-07-31T16:20:10.964Z",
+      "elapsed_ms": 132190
     }
   },
-  "agent": "atlas"
+  "ended_at": "2026-08-01T03:10:21.667Z",
+  "elapsed_ms": 40224838
 }

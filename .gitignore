@@ -16,3 +16,8 @@ Thumbs.db
 
 # 打包产物（二进制）
 *.vsix
+
+# 本地/会话工具产物
+.vscode-test/
+.zcode/
+.sisyphus/run-continuation/

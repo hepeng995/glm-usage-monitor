@@ -1,137 +1,149 @@
 {
-  "name": "zhipu-usage-monitor",
-  "displayName": "智谱用量监控",
-  "description": "在VSCode状态栏实时监控智谱AI（BigModel.cn）5小时Token配额及周限额使用情况，支持新老套餐和多API Key管理，含套餐等级查询",
-  "version": "0.7.0",
-  "publisher": "zhipu-dev",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/hepeng995/glm-usage-monitor.git"
-  },
-  "license": "MIT",
-  "engines": {
-    "vscode": "^1.85.0"
-  },
-  "categories": [
-    "Other"
-  ],
-  "activationEvents": [
-    "onStartupFinished"
-  ],
-  "main": "./out/extension.js",
-  "contributes": {
-    "commands": [
-      {
-        "command": "zhipu.refreshUsage",
-        "title": "智谱: 刷新用量",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "zhipu.showDetails",
-        "title": "智谱: 查看用量详情"
-      },
-      {
-        "command": "zhipu.manageKeys",
-        "title": "智谱: API Key 管理"
-      },
-      {
-        "command": "zhipu.showPlan",
-        "title": "智谱: 查询套餐等级",
-        "icon": "$(symbol-enum)"
-      }
+    "name": "zhipu-usage-monitor",
+    "displayName": "智谱用量监控",
+    "description": "在VSCode状态栏实时监控智谱AI（BigModel.cn）5小时Token配额及周限额使用情况，支持新老套餐和多API Key管理，含套餐等级查询",
+    "version": "0.10.0",
+    "publisher": "zhipu-dev",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/hepeng995/glm-usage-monitor.git"
+    },
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.85.0"
+    },
+    "categories": [
+        "Other"
     ],
-    "configuration": {
-      "title": "智谱用量监控",
-      "properties": {
-        "zhipu.apiKeys": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "API Key 名称"
-              },
-              "key": {
-                "type": "string",
-                "description": "API Key 值"
-              }
+    "activationEvents": [
+        "onStartupFinished"
+    ],
+    "main": "./out/extension.js",
+    "contributes": {
+        "commands": [
+            {
+                "command": "zhipu.refreshUsage",
+                "title": "智谱: 刷新用量",
+                "icon": "$(refresh)"
             },
-            "required": [
-              "name",
-              "key"
-            ]
-          },
-          "description": "智谱AI API Key列表（每项含 name 和 key 字段）",
-          "order": 1
-        },
-        "zhipu.activeKeyName": {
-          "type": "string",
-          "default": "",
-          "description": "当前激活的API Key名称（用于状态栏监控）",
-          "order": 2
-        },
-        "zhipu.refreshInterval": {
-          "type": "number",
-          "default": 5,
-          "minimum": 1,
-          "maximum": 60,
-          "description": "自动刷新间隔（分钟）",
-          "order": 3
-        },
-        "zhipu.alertThresholds": {
-          "type": "object",
-          "default": {
-            "warning": 60,
-            "error": 85
-          },
-          "description": "用量告警百分比阈值（statusBar 变色依据，可被告警通知复用）",
-          "properties": {
-            "warning": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 100,
-              "description": "黄色告警百分比阈值"
+            {
+                "command": "zhipu.showDetails",
+                "title": "智谱: 查看用量详情"
             },
-            "error": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 100,
-              "description": "红色告警百分比阈值"
+            {
+                "command": "zhipu.manageKeys",
+                "title": "智谱: API Key 管理"
+            },
+            {
+                "command": "zhipu.showPlan",
+                "title": "智谱: 查询套餐等级",
+                "icon": "$(symbol-enum)"
             }
-          },
-          "order": 4
-        },
-        "zhipu.alertNotify": {
-          "type": "boolean",
-          "default": false,
-          "description": "达到阈值时是否弹出通知（默认仅状态栏变色）",
-          "order": 5
+        ],
+        "configuration": {
+            "title": "智谱用量监控",
+            "properties": {
+                "zhipu.apiKeys": {
+                    "type": "array",
+                    "default": [],
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "description": "API Key 名称"
+                            },
+                            "key": {
+                                "type": "string",
+                                "description": "API Key 值"
+                            },
+                            "group": {
+                                "type": "string",
+                                "description": "可选的账户分组标签"
+                            },
+                            "monthlyPrice": {
+                                "type": "number",
+                                "minimum": 0,
+                                "description": "可选的本地套餐月费覆盖值（元），仅用于看板价值估算"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "key"
+                        ]
+                    },
+                    "description": "智谱AI API Key列表（每项含 name 和 key 字段）",
+                    "order": 1
+                },
+                "zhipu.activeKeyName": {
+                    "type": "string",
+                    "default": "",
+                    "description": "当前激活的API Key名称（用于状态栏监控）",
+                    "order": 2
+                },
+                "zhipu.refreshInterval": {
+                    "type": "number",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 60,
+                    "description": "自动刷新间隔（分钟）",
+                    "order": 3
+                },
+                "zhipu.alertThresholds": {
+                    "type": "object",
+                    "default": {
+                        "warning": 60,
+                        "error": 85
+                    },
+                    "description": "用量告警百分比阈值（statusBar 变色依据，可被告警通知复用）",
+                    "properties": {
+                        "warning": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100,
+                            "description": "黄色告警百分比阈值"
+                        },
+                        "error": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100,
+                            "description": "红色告警百分比阈值"
+                        }
+                    },
+                    "order": 4
+                },
+                "zhipu.alertNotify": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "达到阈值时是否弹出通知（默认仅状态栏变色）",
+                    "order": 5
+                }
+            }
         }
-      }
+    },
+    "scripts": {
+        "vscode:prepublish": "npm run compile",
+        "compile": "tsc -p ./ && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync(p.join('out','ui','vendor'),{recursive:true});fs.copyFileSync(p.join('src','ui','vendor','chart.umd.min.js'),p.join('out','ui','vendor','chart.umd.min.js'))\" && npm run build:css",
+        "watch": "tsc -watch -p ./",
+        "lint": "eslint src --ext ts",
+        "test": "vitest run",
+        "test:integration": "node ./out/test/runTest.js",
+        "build:css": "tailwindcss -i src/ui/tw.css -o out/ui/tw.css --minify"
+    },
+    "devDependencies": {
+        "@tailwindcss/cli": "^4.3.3",
+        "@types/glob": "^8.1.0",
+        "@types/mocha": "^10.0.10",
+        "@types/node": "^20.11.0",
+        "@types/vscode": "^1.85.0",
+        "@typescript-eslint/eslint-plugin": "^8.65.0",
+        "@typescript-eslint/parser": "^8.65.0",
+        "@vscode/test-electron": "^3.1.0",
+        "eslint": "^8.57.1",
+        "glob": "^13.0.6",
+        "mocha": "^11.7.6",
+        "tailwindcss": "^4.3.3",
+        "typescript": "^5.3.3",
+        "vitest": "^4.1.10"
     }
-  },
-  "scripts": {
-    "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./ && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync(p.join('out','ui','vendor'),{recursive:true});fs.copyFileSync(p.join('src','ui','vendor','chart.umd.min.js'),p.join('out','ui','vendor','chart.umd.min.js'))\"",
-    "watch": "tsc -watch -p ./",
-    "lint": "eslint src --ext ts",
-    "test": "vitest run",
-    "test:integration": "node ./out/test/runTest.js"
-  },
-  "devDependencies": {
-    "@types/glob": "^8.1.0",
-    "@types/mocha": "^10.0.10",
-    "@types/node": "^20.11.0",
-    "@types/vscode": "^1.85.0",
-    "@typescript-eslint/eslint-plugin": "^8.65.0",
-    "@typescript-eslint/parser": "^8.65.0",
-    "@vscode/test-electron": "^3.1.0",
-    "eslint": "^8.57.1",
-    "glob": "^13.0.6",
-    "mocha": "^11.7.6",
-    "typescript": "^5.3.3",
-    "vitest": "^4.1.10"
-  }
 }

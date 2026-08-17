@@ -168,17 +168,31 @@ export class UsageService {
      * @returns Map<name, UsageData | null>，顺序与入参一致
      */
     async fetchMulti(
-        keys: Array<{ name: string; apiKey: string }>
+        keys: Array<{ name: string; apiKey: string }>,
+        concurrency = 3
     ): Promise<Map<string, UsageData | null>> {
-        const results = await Promise.allSettled(
-            keys.map(({ name, apiKey }) => this.fetchAndRecord(name, apiKey, 'query'))
-        );
         const map = new Map<string, UsageData | null>();
-        keys.forEach(({ name }, i) => {
-            const r = results[i];
-            map.set(name, r.status === 'fulfilled' ? r.value : null);
-        });
-        return map;
+        const limit = Math.max(1, Math.min(3, Math.floor(concurrency) || 3));
+        let cursor = 0;
+        const worker = async (): Promise<void> => {
+            while (cursor < keys.length) {
+                const index = cursor++;
+                const { name, apiKey } = keys[index];
+                try {
+                    map.set(name, await this.fetchAndRecord(name, apiKey, 'query'));
+                } catch {
+                    // 防御性兜底：未来 fetchAndRecord 若改为抛错，也不影响其他账户。
+                    map.set(name, null);
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(limit, keys.length) }, worker));
+        // Map 顺序与输入顺序一致，便于调用方做稳定的二次排序。
+        const ordered = new Map<string, UsageData | null>();
+        for (const { name } of keys) {
+            ordered.set(name, map.get(name) ?? null);
+        }
+        return ordered;
     }
 
     /**
@@ -199,18 +213,29 @@ export class UsageService {
      * 所有可选字段（pctWeekly/pctMcp/callCount/tokensUsage/searchCount/webReadCount/mcpUsed/mcpTotal）
      * 在源数据缺失时省略，保持快照精简（与 UsageSnapshot 注释"老套餐省略 pctWeekly"一致）。
      *
-     * 注：周限额绝对值（weeklyUsed/weeklyTotal）类型保留可选以供未来扩展，
-     * 但 T2 探针已确认 API 不返回这两个字段，此处实际不填充（见 learnings.md T2 结论）。
+     * 2026-08 积分制调整：used5h/total5h 改为条件写入——API 对 TOKENS_LIMIT 仅返回
+     * 百分比，绝对值由套餐知识库推导（未知套餐为 undefined），不再以 40M 兜底编造。
+     * 周限额同理：weeklyUsed/weeklyTotal 在套餐额度已知时写入。
      */
     private toSnapshot(data: UsageData): UsageSnapshot {
         const snapshot: UsageSnapshot = {
             ts: Date.now(),
-            pct5h: data.tokenPercentage,
-            used5h: data.tokenUsed,
-            total5h: data.tokenTotal
+            pct5h: data.tokenPercentage
         };
+        if (data.tokenUsed !== undefined) {
+            snapshot.used5h = data.tokenUsed;
+        }
+        if (data.tokenTotal !== undefined) {
+            snapshot.total5h = data.tokenTotal;
+        }
         if (data.weeklyPercentage !== undefined) {
             snapshot.pctWeekly = data.weeklyPercentage;
+        }
+        if (data.weeklyUsed !== undefined) {
+            snapshot.weeklyUsed = data.weeklyUsed;
+        }
+        if (data.weeklyTotal !== undefined) {
+            snapshot.weeklyTotal = data.weeklyTotal;
         }
         if (data.mcpPercentage !== undefined) {
             snapshot.pctMcp = data.mcpPercentage;

@@ -1,19 +1,25 @@
 /**
  * 智谱API客户端
- * 
+ *
  * 调用智谱监控API获取用量数据
  * 端点基于 https://open.bigmodel.cn
  * 认证方式：Authorization头直接传API Key（无Bearer前缀）
- * 
- * 支持新老套餐:
- *   - 老套餐: 1个 TOKENS_LIMIT (unit=3, 5小时)
- *   - 新套餐(Coding Plan): 2个 TOKENS_LIMIT (unit=3 五小时 + unit=6 周限额)
+ *
+ * 2026-08 线上核实（用真实 Key 探测三端点）：
+ *   - 套餐已改「积分制」：TOKENS_LIMIT 的 percentage 按积分计算；
+ *   - TOKENS_LIMIT（5h unit=3 / 周 unit=6）**只返回 percentage + nextResetTime**，
+ *     不再返回 usage/currentValue 等绝对值 → 绝对额度由 plans.ts 套餐知识库
+ *     （官方文档数字）推导，未知套餐则留 undefined，绝不编造；
+ *   - TIME_LIMIT（MCP 月度次数）仍返回 usage=总量 / currentValue=已用 / remaining；
+ *   - model-usage 端点改版：modelUsageList 消失，改为 modelDataList
+ *     （modelName + 按小时桶 tokensUsage 数组），24h 精确值需对小时桶求和。
  */
 
 import * as https from 'https';
 import type {
     QuotaLimitResponse,
     ModelUsageResponse,
+    ModelUsageEntry,
     ToolUsageResponse,
     UsageData
 } from './types';
@@ -26,7 +32,6 @@ const ENDPOINTS = {
     toolUsage: '/api/monitor/usage/tool-usage'
 };
 const REQUEST_TIMEOUT_MS = 15000;
-const DEFAULT_TOKEN_LIMIT = 40_000_000;
 
 /** 响应体大小上限：1MB（防恶意/异常大响应耗尽内存） */
 const MAX_RESPONSE_BYTES = 1_048_576;
@@ -218,6 +223,142 @@ function getTimeWindowParams(): string {
     return `startTime=${encodeURIComponent(fmt(yesterday))}&endTime=${encodeURIComponent(fmt(endDate))}`;
 }
 
+/** percentage 归一：夹到 0-100（API 偶发返回小数/越界值时保底） */
+function clampPct(raw: number | undefined): number {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) { return 0; }
+    return Math.min(100, Math.max(0, raw));
+}
+
+/**
+ * 推导 TOKENS_LIMIT 项的已用/总量（积分口径）。
+ *
+ * 优先级（2026-08 线上核实）：
+ *   1. API 绝对值兜底：老格式曾返回 usage=总量 / currentValue=已用
+ *      （与 TIME_LIMIT 语义一致；社区样本 cross-check: percentage≈usage/currentValue×100）
+ *   2. 套餐知识库（plans.ts 官方文档积分额度）：total=额度，used=额度×pct/100
+ *   3. 都没有 → undefined（UI 只显示百分比，不编造绝对值）
+ */
+function deriveAbsolutes(
+    item: { usage?: number; currentValue?: number },
+    pct: number,
+    planCredits: number | undefined
+): { total?: number; used?: number } {
+    const apiTotal = typeof item.usage === 'number' && item.usage > 0 ? item.usage : undefined;
+    if (apiTotal !== undefined) {
+        const used = typeof item.currentValue === 'number'
+            ? item.currentValue
+            : Math.round(apiTotal * pct / 100);
+        return { total: apiTotal, used };
+    }
+    if (planCredits !== undefined && planCredits > 0) {
+        return { total: planCredits, used: Math.round(planCredits * pct / 100) };
+    }
+    return {};
+}
+
+/** parseQuotaData 的返回子集（与 UsageData 同名字段） */
+type QuotaParsed = Pick<
+    UsageData,
+    | 'quotaAvailable' | 'planLevel'
+    | 'tokenPercentage' | 'tokenUsed' | 'tokenTotal' | 'nextResetTime'
+    | 'weeklyPercentage' | 'weeklyUsed' | 'weeklyTotal' | 'weeklyNextResetTime'
+    | 'mcpPercentage' | 'mcpCurrentValue' | 'mcpTotal' | 'mcpRemaining' | 'usageDetailsMap'
+>;
+
+/**
+ * 解析 quota/limit 端点响应（纯函数，供单测直接覆盖）。
+ *
+ * 2026-08 线上核实：TOKENS_LIMIT（5h unit=3 / 周 unit=6）仅返回 percentage +
+ * nextResetTime，绝对积分额度由套餐知识库推导；TIME_LIMIT（MCP）返回
+ * usage=总量 / currentValue=已用 / remaining=剩余次数 / usageDetails 三工具明细。
+ */
+export function parseQuotaData(quotaRes: QuotaLimitResponse | null): QuotaParsed {
+    if (!quotaRes?.data) {
+        return {
+            quotaAvailable: false, planLevel: undefined,
+            tokenPercentage: 0, tokenUsed: undefined, tokenTotal: undefined, nextResetTime: undefined,
+            weeklyPercentage: undefined, weeklyUsed: undefined, weeklyTotal: undefined, weeklyNextResetTime: undefined,
+            mcpPercentage: undefined, mcpCurrentValue: undefined, mcpTotal: undefined, mcpRemaining: undefined,
+            usageDetailsMap: undefined
+        };
+    }
+    const planLevel = quotaRes.data.level;
+    const planInfo = getPlanInfo(planLevel);
+    let tokenPercentage = 0;
+    let tokenUsed: number | undefined;
+    let tokenTotal: number | undefined;
+    let nextResetTime: number | undefined;
+    let weeklyPercentage: number | undefined;
+    let weeklyUsed: number | undefined;
+    let weeklyTotal: number | undefined;
+    let weeklyNextResetTime: number | undefined;
+    let mcpPercentage: number | undefined;
+    let mcpCurrentValue: number | undefined;
+    let mcpTotal: number | undefined;
+    let mcpRemaining: number | undefined;
+    let usageDetailsMap: Record<string, Array<{ modelCode: string; usage: number }>> | undefined;
+
+    for (const limit of quotaRes.data.limits || []) {
+        if (limit.type === 'TOKENS_LIMIT') {
+            if (limit.unit === 6) {
+                // 周限额（新套餐 Coding Plan 独有，unit=6 代表"周"）
+                const pct = clampPct(limit.percentage);
+                weeklyPercentage = pct;
+                weeklyNextResetTime = limit.nextResetTime;
+                const { total, used } = deriveAbsolutes(limit, pct, planInfo?.creditsPerWeek);
+                weeklyTotal = total;
+                weeklyUsed = used;
+            } else {
+                // 5小时滚动窗口（unit=3 代表"小时"，兼容无 unit 的老格式）
+                const pct = clampPct(limit.percentage);
+                tokenPercentage = pct;
+                nextResetTime = limit.nextResetTime;
+                const { total, used } = deriveAbsolutes(limit, pct, planInfo?.creditsPer5h);
+                tokenTotal = total;
+                tokenUsed = used;
+            }
+        } else if (limit.type === 'TIME_LIMIT') {
+            mcpPercentage = clampPct(limit.percentage);
+            mcpCurrentValue = limit.currentValue;
+            // API 在 TIME_LIMIT 语境下 usage=总量（线上核实）。
+            mcpTotal = limit.usage;
+            // MCP 项额外返回 remaining = usage - currentValue（供 UI 显示「剩余 N 次」）
+            mcpRemaining = limit.remaining;
+            // usageDetails 仅 MCP 项返回，3 类固定（search-prime/web-reader/zread）。
+            if (limit.usageDetails && limit.usageDetails.length > 0) {
+                usageDetailsMap = { mcp: limit.usageDetails };
+            }
+        }
+    }
+
+    return {
+        quotaAvailable: true, planLevel,
+        tokenPercentage, tokenUsed, tokenTotal, nextResetTime,
+        weeklyPercentage, weeklyUsed, weeklyTotal, weeklyNextResetTime,
+        mcpPercentage, mcpCurrentValue, mcpTotal, mcpRemaining, usageDetailsMap
+    };
+}
+
+/**
+ * 解析 model-usage 端点为模型明细列表（纯函数，供单测直接覆盖）。
+ *
+ * 新格式 modelDataList（modelName + 按小时桶数组）。24h 精确值 = 小时桶求和；
+ * totalTokens 原值可能混入查询窗口外的累计（实测 GLM-5.2 totalTokens=6.5M
+ * 而窗口内仅 51K），仅作数组缺失时的兜底。结果按用量降序。
+ */
+export function parseModelUsageList(modelRes: ModelUsageResponse | null): ModelUsageEntry[] | undefined {
+    const list = modelRes?.data?.modelDataList
+        ?.map(m => ({
+            modelName: m.modelName,
+            totalTokens: m.tokensUsage && m.tokensUsage.length > 0
+                ? m.tokensUsage.reduce((sum, v) => sum + (v || 0), 0)
+                : (m.totalTokens ?? 0)
+        }))
+        .filter(m => m.totalTokens > 0)
+        .sort((a, b) => b.totalTokens - a.totalTokens);
+    return list && list.length > 0 ? list : undefined;
+}
+
 /**
  * 查询所有用量数据
  */
@@ -249,58 +390,8 @@ export async function fetchUsageData(apiKey: string): Promise<UsageData> {
         ).catch(handleEndpointError('toolUsage'))
     ]);
 
-    // 解析配额数据
-    let tokenPercentage = 0;
-    let tokenTotal = DEFAULT_TOKEN_LIMIT;
-    let tokenUsed = 0;
-    let nextResetTime: number | undefined;
-    let weeklyPercentage: number | undefined;
-    let weeklyNextResetTime: number | undefined;
-    let mcpPercentage: number | undefined;
-    let mcpCurrentValue: number | undefined;
-    let mcpTotal: number | undefined;
-    /** T2 探针新发现：MCP 剩余次数（API 在 TIME_LIMIT 项额外返回 = usage - currentValue） */
-    let mcpRemaining: number | undefined;
-    /** T2 探针证实：usageDetails 仅 MCP 项返回（3 类固定：search-prime/web-reader/zread） */
-    let usageDetailsMap: Record<string, Array<{ modelCode: string; usage: number }>> | undefined;
-    let planLevel: string | undefined;
-    let quotaAvailable = false;
-
-    if (quotaRes?.data) {
-        quotaAvailable = true;
-        planLevel = quotaRes.data.level;
-        const limits = quotaRes.data.limits || [];
-
-        for (const limit of limits) {
-            if (limit.type === 'TOKENS_LIMIT') {
-                if (limit.unit === 6) {
-                    // 周限额（新套餐 Coding Plan 独有，unit=6 代表"周"）
-                    weeklyPercentage = limit.percentage || 0;
-                    weeklyNextResetTime = limit.nextResetTime;
-                } else {
-                    // 5小时滚动窗口（unit=3 代表"小时"，兼容无 unit 的老格式）
-                    tokenPercentage = limit.percentage || 0;
-                    // 优先使用 API 直接返回的 total/usage,缺失时兜底,避免百分比反推丢精度
-                    tokenTotal = limit.total ?? DEFAULT_TOKEN_LIMIT;
-                    tokenUsed = limit.usage ?? Math.round(tokenTotal * tokenPercentage / 100);
-                    nextResetTime = limit.nextResetTime;
-                }
-            } else if (limit.type === 'TIME_LIMIT') {
-                mcpPercentage = limit.percentage || 0;
-                mcpCurrentValue = limit.currentValue;
-                // T2 探针已证实：API 在 TIME_LIMIT 语境下 usage=总量（与 TOKENS_LIMIT 语境下 usage=已用语义不同）。
-                // 原 TODO(api-verify) 注释已消除，mcpTotal = limit.usage 确认正确。
-                mcpTotal = limit.usage;
-                // T2 新发现：remaining = usage - currentValue（MCP 项额外返回，供 UI 显示「剩余 N 次」）
-                mcpRemaining = limit.remaining;
-                // T2 探针证实：usageDetails 仅 MCP 项返回，3 类固定（search-prime/web-reader/zread）。
-                // TOKENS_LIMIT 项（5h/周）不返回 usageDetails；5h 模型明细走 modelUsageList（已有逻辑）。
-                if (limit.usageDetails && limit.usageDetails.length > 0) {
-                    usageDetailsMap = { mcp: limit.usageDetails };
-                }
-            }
-        }
-    }
+    // 解析配额数据（纯函数，见 parseQuotaData 文档）
+    const quotaParsed = parseQuotaData(quotaRes);
 
     // 如果所有请求都失败了，抛出错误
     if (!quotaRes && !modelRes && !toolRes) {
@@ -314,25 +405,13 @@ export async function fetchUsageData(apiKey: string): Promise<UsageData> {
     }
 
     return {
-        tokenPercentage,
-        tokenUsed,
-        tokenTotal,
-        nextResetTime,
-        weeklyPercentage,
-        weeklyNextResetTime,
-        mcpPercentage,
-        mcpCurrentValue,
-        mcpTotal,
-        mcpRemaining,
+        ...quotaParsed,
         modelCallCount: modelRes?.data?.totalUsage?.totalModelCallCount,
         modelTokensUsage: modelRes?.data?.totalUsage?.totalTokensUsage,
-        modelUsageList: modelRes?.data?.modelUsageList,
+        modelUsageList: parseModelUsageList(modelRes),
         networkSearchCount: toolRes?.data?.totalUsage?.totalNetworkSearchCount,
         webReadCount: toolRes?.data?.totalUsage?.totalWebReadMcpCount,
-        planLevel,
-        planInfo: getPlanInfo(planLevel),
-        quotaAvailable,
+        planInfo: getPlanInfo(quotaParsed.planLevel),
         queryTime: new Date().toLocaleString('zh-CN'),
-        usageDetailsMap,
     };
 }

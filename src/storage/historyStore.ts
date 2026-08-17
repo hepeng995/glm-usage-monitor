@@ -10,8 +10,8 @@
  *   不轮询全部（触发智谱 429）。采样调用由 UsageService(T8) 负责，本层只存。
  *
  * 决策3 - 降采样保留策略：
- *   最近 24h 保留逐点精度；更早的按小时桶聚合（每桶取最后一个点）；保留 7 天。
- *   平衡容量与趋势可用性。
+ *   最近 24h 保留逐点精度；2-7 天按小时、8-30 天按 6 小时、31-90 天按天聚合。
+ *   平衡 30 天分析需求与本地文件体积。
  */
 
 import * as path from 'path';
@@ -19,11 +19,11 @@ import * as fs from 'fs/promises';
 import type { UsageSnapshot } from '../api/types';
 
 /** 单文件最大点数，超过触发强制裁剪（防容量爆炸） */
-export const MAX_POINTS_PER_FILE = 5000;
+export const MAX_POINTS_PER_FILE = 10_000;
 /** 最近逐点保留窗口（小时） */
 export const RETENTION_RECENT_HOURS = 24;
 /** 历史保留总天数 */
-export const RETENTION_DAYS = 7;
+export const RETENTION_DAYS = 90;
 
 const HISTORY_SUBDIR = 'history';
 const MS_PER_HOUR = 3600 * 1000;
@@ -129,8 +129,8 @@ export class HistoryStore {
 
     /**
      * 读取指定 Key 在 [from, to] 时间范围内的快照，并按降采样策略返回：
-     * - 范围 ≤ 24h：返回逐点（按 ts 升序）
-     * - 范围 > 24h：按小时桶聚合（每桶取最后一个点），按 ts 升序
+ * - 范围 ≤ 24h：返回逐点（按 ts 升序）
+ * - 范围 ≤ 7d：按小时；≤30d：按 6 小时；其余按天聚合
      *
      * 容错：文件不存在/解析失败返回空数组，不抛错。
      */
@@ -145,11 +145,13 @@ export class HistoryStore {
             }
             const points = parseJsonl(content);
             const filtered = points.filter((s) => s.ts >= range.from && s.ts <= range.to);
-            const span = range.to - range.from;
-            if (span <= RECENT_WINDOW_MS) {
-                return filtered.sort((a, b) => a.ts - b.ts);
-            }
-            return downsampleHourly(filtered);
+            // 调用方可能用 from=0 读取刚写入的少量点；粒度应由实际数据跨度决定，
+            // 而不是由人为设定的宽泛查询边界决定。
+            const actualSpan = filtered.length > 1 ? filtered[filtered.length - 1].ts - filtered[0].ts : 0;
+            // from=0 是导出/兼容读取的“全量”哨兵，不能因其虚假的超长跨度压缩刚写入的数据；
+            // 正常趋势查询仍以用户选择的时间窗口决定图表粒度。
+            const span = range.from <= 0 ? actualSpan : range.to - range.from;
+            return downsampleForSpan(filtered, span);
         } catch (err) {
             console.warn(`[HistoryStore] read 失败 key=${key}:`, err);
             return [];
@@ -158,8 +160,9 @@ export class HistoryStore {
 
     /**
      * 遍历 history 目录所有 .jsonl 文件：
-     * - 删除 ts 早于 (now - 7天) 的行
-     * - 单文件剩余行 > 5000 时，强制裁剪保留最近 5000 行
+     * - 删除 ts 早于 (now - 90天) 的行
+     * - 重写时按保留分层真实压缩历史，避免 JSONL 持续累积
+     * - 单文件剩余行 > 10000 时，强制裁剪保留最近 10000 行
      *
      * 容错：单文件失败不影响其他文件；整体失败仅 console.warn。
      */
@@ -190,7 +193,7 @@ export class HistoryStore {
             return; // 读取失败跳过该文件
         }
         const points = parseJsonl(content);
-        let kept = points.filter((s) => s.ts >= cutoff);
+        let kept = compactForRetention(points.filter((s) => s.ts >= cutoff), Date.now());
         if (kept.length > MAX_POINTS_PER_FILE) {
             kept = kept.slice(kept.length - MAX_POINTS_PER_FILE);
         }
@@ -232,11 +235,13 @@ export class HistoryStore {
 /**
  * 解析 JSONL 文本，跳过空行与解析失败/结构不合法的行。
  *
- * 字段保留策略（T7）：
- *  - 4 核心字段（ts/pct5h/used5h/total5h）缺失或类型非 number → 视为损坏行跳过
- *  - 4 核心齐全时，**保留 JSON 行的全部字段**（含 T3 扩展的 callCount / tokensUsage /
+ * 字段保留策略（T7，2026-08 积分制修订）：
+ *  - 核心必填字段 ts/pct5h 缺失或类型非 number → 视为损坏行跳过；
+ *  - used5h/total5h 改为可选（API 对 TOKENS_LIMIT 仅返回百分比，未知套餐
+ *    无法推导积分绝对值；老 JSONL 行均有此二字段，不受影响），存在时必须为 number；
+ *  - 核心校验通过时，**保留 JSON 行的全部字段**（含 T3 扩展的 callCount / tokensUsage /
  *    searchCount / webReadCount / mcpUsed / mcpTotal / weeklyUsed / weeklyTotal 等）。
- *    因此老 JSONL（仅 4 核心）与新 JSONL（含扩展字段）可同时被解析，
+ *    因此老 JSONL（仅核心字段）与新 JSONL（含扩展字段）可同时被解析，
  *    老数据扩展字段缺省为 undefined，新数据扩展字段透传到返回序列。
  */
 function parseJsonl(text: string): UsageSnapshot[] {
@@ -251,13 +256,15 @@ function parseJsonl(text: string): UsageSnapshot[] {
         } catch {
             continue; // 跳过损坏行
         }
-        // 运行时结构校验：必须含 4 核心字段且均为 number；其余扩展字段（T3）保留全部，无类型校验
+        // 运行时结构校验：ts/pct5h 必须为 number；used5h/total5h 可选但存在时必须为 number
+        const rec = (obj as Record<string, unknown> | null);
+        const optionalNumber = (v: unknown): boolean => v === undefined || typeof v === 'number';
         if (
             typeof obj === 'object' && obj !== null &&
-            typeof (obj as Record<string, unknown>).ts === 'number' &&
-            typeof (obj as Record<string, unknown>).pct5h === 'number' &&
-            typeof (obj as Record<string, unknown>).used5h === 'number' &&
-            typeof (obj as Record<string, unknown>).total5h === 'number'
+            typeof rec?.ts === 'number' &&
+            typeof rec?.pct5h === 'number' &&
+            optionalNumber(rec?.used5h) &&
+            optionalNumber(rec?.total5h)
         ) {
             // 整个 obj 推入：天然保留 JSON 行中的全部字段（核心 + T3 扩展），不做字段筛选
             result.push(obj as UsageSnapshot);
@@ -267,17 +274,41 @@ function parseJsonl(text: string): UsageSnapshot[] {
 }
 
 /**
- * 按小时桶聚合降采样：桶 key = floor(ts / 1h)，每桶保留 ts 最大的点。
+ * 按指定窗口聚合：桶 key = floor(ts / bucketMs)，每桶保留 ts 最大的点。
  * 返回结果按 ts 升序排序。
  */
-function downsampleHourly(points: UsageSnapshot[]): UsageSnapshot[] {
+function downsample(points: UsageSnapshot[], bucketMs: number): UsageSnapshot[] {
     const buckets = new Map<number, UsageSnapshot>();
     for (const p of points) {
-        const bucket = Math.floor(p.ts / MS_PER_HOUR);
+        const bucket = Math.floor(p.ts / bucketMs);
         const existing = buckets.get(bucket);
         if (!existing || p.ts > existing.ts) {
             buckets.set(bucket, p);
         }
     }
     return Array.from(buckets.values()).sort((a, b) => a.ts - b.ts);
+}
+
+function downsampleForSpan(points: UsageSnapshot[], span: number): UsageSnapshot[] {
+    if (span <= RECENT_WINDOW_MS) return points.sort((a, b) => a.ts - b.ts);
+    if (span <= 7 * MS_PER_DAY) return downsample(points, MS_PER_HOUR);
+    if (span <= 30 * MS_PER_DAY) return downsample(points, 6 * MS_PER_HOUR);
+    return downsample(points, MS_PER_DAY);
+}
+
+/** 按每条数据距今的年龄压缩，用于 prune 后写回磁盘。 */
+function compactForRetention(points: UsageSnapshot[], now: number): UsageSnapshot[] {
+    const raw: UsageSnapshot[] = [];
+    const hourly: UsageSnapshot[] = [];
+    const sixHourly: UsageSnapshot[] = [];
+    const daily: UsageSnapshot[] = [];
+    for (const point of points) {
+        const age = now - point.ts;
+        if (age <= RECENT_WINDOW_MS) raw.push(point);
+        else if (age <= 7 * MS_PER_DAY) hourly.push(point);
+        else if (age <= 30 * MS_PER_DAY) sixHourly.push(point);
+        else daily.push(point);
+    }
+    return [...raw, ...downsample(hourly, MS_PER_HOUR), ...downsample(sixHourly, 6 * MS_PER_HOUR), ...downsample(daily, MS_PER_DAY)]
+        .sort((a, b) => a.ts - b.ts);
 }

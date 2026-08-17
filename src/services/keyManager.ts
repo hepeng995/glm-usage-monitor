@@ -56,7 +56,7 @@ export class KeyManager {
      * 2. key 格式校验：id.secret（含且仅含一个 '.'，两段均非空）
      * 3. 首个 Key 自动设为激活（与 webview.ts:97-99 行为一致）
      */
-    async addKey(name: string, key: string): Promise<AddKeyResult> {
+    async addKey(name: string, key: string, monthlyPrice?: number): Promise<AddKeyResult> {
         // 1. 非空校验
         if (!name || !key) {
             return { ok: false, error: '名称和Key不能为空' };
@@ -71,8 +71,11 @@ export class KeyManager {
         if (parts.length !== 2 || !parts[0] || !parts[1]) {
             return { ok: false, error: 'Key 格式错误，应为 id.secret' };
         }
+        if (monthlyPrice !== undefined && (!Number.isFinite(monthlyPrice) || monthlyPrice < 0)) {
+            return { ok: false, error: '月费必须是非负数' };
+        }
         // 4. 写入配置
-        await this.deps.configManager.setApiKeys([...keys, { name, key }]);
+        await this.deps.configManager.setApiKeys([...keys, { name, key, monthlyPrice }]);
         // 5. 首个 Key 自动激活
         if (keys.length === 0) {
             await this.deps.configManager.setActiveKeyName(name);
@@ -104,6 +107,17 @@ export class KeyManager {
      */
     async setActive(name: string): Promise<void> {
         await this.deps.configManager.setActiveKeyName(name);
+    }
+
+    /** 更新本地月费覆盖值；undefined 表示恢复套餐知识库默认价。 */
+    async setMonthlyPrice(name: string, monthlyPrice?: number): Promise<AddKeyResult> {
+        if (monthlyPrice !== undefined && (!Number.isFinite(monthlyPrice) || monthlyPrice < 0)) {
+            return { ok: false, error: '月费必须是非负数' };
+        }
+        const keys = this.deps.configManager.getApiKeys();
+        if (!keys.some(key => key.name === name)) return { ok: false, error: `未找到 Key "${name}"` };
+        await this.deps.configManager.setApiKeys(keys.map(key => key.name === name ? { ...key, monthlyPrice } : key));
+        return { ok: true };
     }
 
     /**

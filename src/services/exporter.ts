@@ -19,11 +19,14 @@ import type { ConfigManager } from '../config/configManager';
 import type { UsageService } from '../services/usageService';
 import type { KeyManager } from '../services/keyManager';
 import type { ApiKeyItem, UsageData } from '../api/types';
+import type { HistoryStore } from '../storage/historyStore';
+import { analyseAccount } from './dashboardAnalytics';
 
 export interface ExporterDeps {
     configManager: ConfigManager;
     usageService: UsageService;
     keyManager: KeyManager;
+    historyStore: HistoryStore;
 }
 
 /** 导出操作结果（成功带路径，失败带错误，取消静默） */
@@ -75,9 +78,14 @@ export class Exporter {
         const keyList = this.deps.keyManager.listKeys(activeName);
         const isCsv = uri.fsPath.toLowerCase().endsWith('.csv');
 
+        const now = Date.now();
+        const histories = new Map<string, Awaited<ReturnType<HistoryStore['read']>>>();
+        await Promise.all(keys.map(async key => {
+            histories.set(key.name, await this.deps.historyStore.read(key.name, { from: now - 24 * 3600_000, to: now }));
+        }));
         const content = isCsv
-            ? this.buildCsv(keys, keyList, results, activeName)
-            : this.buildJson(keys, keyList, results, activeName);
+            ? this.buildCsv(keys, keyList, results, activeName, histories, now)
+            : this.buildJson(keys, keyList, results, activeName, histories, now);
 
         // vscode.workspace.fs 写入（不用 node fs）
         await vscode.workspace.fs.writeFile(uri, Buffer.from(content, 'utf8'));
@@ -96,16 +104,19 @@ export class Exporter {
         keys: ApiKeyItem[],
         keyList: Array<{ name: string; maskedKey: string; group?: string }>,
         results: Map<string, UsageData | null>,
-        activeName: string
+        activeName: string,
+        histories: Map<string, Awaited<ReturnType<HistoryStore['read']>>>,
+        now: number
     ): string {
         // UTF-8 BOM：Excel 识别 BOM 后才用 UTF-8 解码中文
         const BOM = '\uFEFF';
         const header =
-            'Key名称,分组,是否激活,脱敏Key,5h百分比,周限额百分比,MCP百分比,5h已用,5h总量,查询时间\n';
+            'Key名称,分组,是否激活,脱敏Key,5h百分比,周限额百分比,MCP百分比,5h已用积分,5h积分额度,24h模型调用,24h模型Token,月费估算,风险等级,近1h消耗率,查询时间\n';
 
         const rows = keys.map(k => {
             const data = results.get(k.name);
             const kl = keyList.find(x => x.name === k.name);
+            const analytics = data ? analyseAccount(data, histories.get(k.name) ?? [], k.monthlyPrice ?? data.planInfo?.priceMonthly, now) : undefined;
             return [
                 csvEscape(k.name),
                 csvEscape(k.group ?? ''),
@@ -116,6 +127,11 @@ export class Exporter {
                 fmtPct(data?.mcpPercentage),
                 fmtNum(data?.tokenUsed),
                 fmtNum(data?.tokenTotal),
+                fmtNum(data?.modelCallCount),
+                fmtNum(data?.modelTokensUsage),
+                fmtNum(analytics?.monthlyPrice),
+                analytics?.risk ?? 'offline',
+                fmtNum(analytics?.rate1h.perHour),
                 csvEscape(data?.queryTime ?? '')
             ].join(',');
         }).join('\n');
@@ -133,18 +149,24 @@ export class Exporter {
         keys: ApiKeyItem[],
         keyList: Array<{ name: string; maskedKey: string; group?: string }>,
         results: Map<string, UsageData | null>,
-        activeName: string
+        activeName: string,
+        histories: Map<string, Awaited<ReturnType<HistoryStore['read']>>>,
+        now: number
     ): string {
         const payload = {
             exportTime: new Date().toISOString(),
             keys: keys.map(k => {
                 const kl = keyList.find(x => x.name === k.name);
+                const usage = results.get(k.name) ?? null;
                 return {
                     name: k.name,
                     group: k.group,
                     isActive: k.name === activeName,
                     maskedKey: kl?.maskedKey,
-                    usage: results.get(k.name) ?? null
+                    usage,
+                    analysis: usage
+                        ? analyseAccount(usage, histories.get(k.name) ?? [], k.monthlyPrice ?? usage.planInfo?.priceMonthly, now)
+                        : null
                 };
             })
         };

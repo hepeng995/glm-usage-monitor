@@ -147,7 +147,7 @@ export function activate(context: vscode.ExtensionContext): void {
         historyStore,
         cacheInvalidator: (key?: string) => usageService.invalidate(key)
     });
-    const exporter = new Exporter({ configManager, usageService, keyManager });
+    const exporter = new Exporter({ configManager, usageService, keyManager, historyStore });
     const predictor = new Predictor({ historyStore });
     statusBar = new StatusBarManager();
     alertManager = new AlertManager({ configManager, globalState: context.globalState });

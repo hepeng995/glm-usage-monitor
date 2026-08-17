@@ -9,22 +9,28 @@ describe('getPlanInfo', () => {
         expect(info?.displayName).toBe('Lite');
         expect(info?.priceMonthly).toBe(49);
         expect(info?.multiplier).toBe(1);
+        expect(info?.creditsPer5h).toBe(2_000);
+        expect(info?.creditsPerWeek).toBe(10_000);
         expect(info?.mcpMonthlyQuota).toBe(100);
     });
-    it('已知等级 pro 返回对应套餐', () => {
+    it('已知等级 pro 返回对应套餐（2026-08 官方：6× / 12000 / 60000）', () => {
         const info = getPlanInfo('pro');
         expect(info).toBeDefined();
         expect(info?.displayName).toBe('Pro');
         expect(info?.priceMonthly).toBe(149);
-        expect(info?.multiplier).toBe(5);
+        expect(info?.multiplier).toBe(6);
+        expect(info?.creditsPer5h).toBe(12_000);
+        expect(info?.creditsPerWeek).toBe(60_000);
         expect(info?.mcpMonthlyQuota).toBe(1000);
     });
-    it('已知等级 max 返回对应套餐', () => {
+    it('已知等级 max 返回对应套餐（2026-08 官方：14× / 28000 / 140000）', () => {
         const info = getPlanInfo('max');
         expect(info).toBeDefined();
         expect(info?.displayName).toBe('Max');
         expect(info?.priceMonthly).toBe(469);
-        expect(info?.multiplier).toBe(20);
+        expect(info?.multiplier).toBe(14);
+        expect(info?.creditsPer5h).toBe(28_000);
+        expect(info?.creditsPerWeek).toBe(140_000);
         expect(info?.mcpMonthlyQuota).toBe(4000);
     });
     it('大小写不敏感（PRO 等同 pro）', () => {

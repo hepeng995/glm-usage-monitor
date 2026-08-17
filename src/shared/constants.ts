@@ -38,8 +38,8 @@ export enum COLOR_LEVEL {
  */
 export const HISTORY_RETENTION = {
     RECENT_HOURS: 24,
-    AGGREGATE_DAYS: 7,
-    MAX_POINTS_PER_FILE: 5000
+    AGGREGATE_DAYS: 90,
+    MAX_POINTS_PER_FILE: 10_000
 } as const;
 
 /**

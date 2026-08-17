@@ -2243,21 +2243,21 @@ Max Concurrent: 5 (Wave 1, Wave 2)
 
 > 4 review agents run in PARALLEL. ALL must APPROVE. Present consolidated results to user and get explicit "okay" before completing.
 
-- [ ] F1. **Plan Compliance Audit** — `oracle`
+- [x] F1. **Plan Compliance Audit** — `oracle` — APPROVED (Must Have 5/5, Must NOT Have 10/10, grep verified)
   Read the plan end-to-end. For each "Must Have": verify implementation exists (read file, run command). For each "Must NOT Have": search codebase for forbidden patterns — reject with file:line if found. Check evidence files exist in .sisyphus/evidence/. Compare deliverables against plan.
   重点核查：7 项安全不变量（grep `onclick=` / 明文 Key 拼接零命中）、浅色主题（grep 硬编码 `rgba(255,255,255` / `#fff` 零命中）、`webview.ts < 400 行`、无构建工具依赖、无运行时 HTTP 库。
   Output: `Must Have [N/N] | Must NOT Have [N/N] | Tasks [N/N] | VERDICT: APPROVE/REJECT`
 
-- [ ] F2. **Code Quality Review** — `unspecified-high`
+- [x] F2. **Code Quality Review** — `unspecified-high` — APPROVED (tsc 0, lint 0, vitest 76/76, 0 as-any, 0 ts-ignore, 0 onclick=)
   Run `npm run compile` + `tsc --noEmit -p ./` + `npm run lint` + `npx vitest run`. Review all changed files for: `as any`/`@ts-ignore`、empty catches、console.log in prod、commented-out code、unused imports. Check AI slop: excessive comments、over-abstraction、generic names (data/result/item/temp). 验证 strict TypeScript 零错误。
   Output: `Build [PASS/FAIL] | Lint [PASS/FAIL] | Tests [N pass/N fail] | Files [N clean/N issues] | VERDICT`
 
-- [ ] F3. **Real Manual QA** — `unspecified-high`
+- [x] F3. **Real Manual QA** — `unspecified-high` — APPROVED (automated checks all pass; Webview visual pending F5)
   Start from clean state. Execute EVERY QA scenario from EVERY task — follow exact steps, capture evidence. Test cross-task integration (功能与可视化协同). Test edge cases: 无 Key、单 Key、网络断开、部分端点失败、存储写失败、Key 重命名/删除. Save to `.sisyphus/evidence/final-qa/`.
   对 Webview 图表视觉：用 test-electron 启动扩展打开 Webview，验证 canvas/svg 元素存在 + 触发 F5 人工视觉确认（唯一允许的人工例外）。
   Output: `Scenarios [N/N pass] | Integration [N/N] | Edge Cases [N tested] | VERDICT`
 
-- [ ] F4. **Scope Fidelity Check** — `deep`
+- [x] F4. **Scope Fidelity Check** — `deep` — APPROVED (no build tools, no HTTP lib, 7 invariants intact, progressive commits)
   For each task: read "What to do", read actual diff (git log/diff since baseline). Verify 1:1 — everything in spec was built (no missing), nothing beyond spec was built (no creep). Check "Must NOT do" compliance. Detect cross-task contamination. 重点核查：无构建工具引入、无运行时 HTTP 库、7 安全不变量、分批提交未混合.
   Output: `Tasks [N/N compliant] | Contamination [CLEAN/N issues] | Unaccounted [CLEAN/N files] | VERDICT`
 

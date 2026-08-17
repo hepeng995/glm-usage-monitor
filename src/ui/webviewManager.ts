@@ -29,21 +29,24 @@ import type { Exporter } from '../services/exporter';
 import type { Predictor, Prediction } from '../services/predictor';
 import type { UsageData, UsageSnapshot } from '../api/types';
 import { buildHtml } from './htmlTemplateBuilder';
+import { buildDashboardOverview, type DashboardOverview } from '../services/dashboardAnalytics';
 
 /**
  * Webview → Extension 消息（前端 postMessage 的载荷）。
  * 前端只发明文 key 于 addKey（首次绑定），其余操作只传 name（安全不变量 #5）。
  */
 export type WebviewMessage =
-    | { command: 'addKey'; name: string; key: string }
+    | { command: 'addKey'; name: string; key: string; monthlyPrice?: number }
     | { command: 'removeKey'; name: string }
     | { command: 'queryKey'; name: string }
     | { command: 'setActive'; name: string }
+    | { command: 'setMonthlyPrice'; name: string; monthlyPrice?: number }
     | { command: 'requestKeyList' }
     | { command: 'exportRequest' }
     | { command: 'refreshAll' }
+    | { command: 'requestDashboardOverview' }
     | { command: 'requestPrediction'; key: string }
-    | { command: 'requestHistory'; key: string; range: '24h' | '7d' }
+    | { command: 'requestHistory'; key: string; range: '1h' | '24h' | '7d' | '30d' }
     | { command: 'requestMultiKeyCompare'; range: '24h' | '7d' };
 
 /**
@@ -57,6 +60,7 @@ type ExtensionToWebviewMessage =
     | { command: 'queryError'; name: string; text: string }
     | { command: 'toast'; text: string; type: 'success' | 'error' }
     | { command: 'summaryResult'; stats: SummaryStats }
+    | { command: 'dashboardOverviewResult'; overview: DashboardOverview }
     | { command: 'predictionResult'; name: string; prediction: Prediction }
     | { command: 'historyResult'; name: string; points: UsageSnapshot[] }
     | {
@@ -94,10 +98,6 @@ interface SummaryStats {
     yellowCount: number;
     /** 5h 百分比 ≥ 85 的 Key 数（红） */
     redCount: number;
-    /** 聚合 Token 已用量（所有在线 Key 之和） */
-    totalUsed: number;
-    /** 聚合 Token 总限额（所有在线 Key 之和） */
-    totalLimit: number;
     /** 最紧张 Key 名称（5h 百分比最高） */
     hottestName?: string;
     /** 最紧张 Key 的 5h 百分比 */
@@ -183,7 +183,7 @@ export class WebviewManager {
     private async handleMessage(msg: WebviewMessage): Promise<void> {
         switch (msg.command) {
             case 'addKey':
-                await this.handleAddKey(msg.name, msg.key);
+                await this.handleAddKey(msg.name, msg.key, msg.monthlyPrice);
                 break;
             case 'removeKey':
                 await this.handleRemoveKey(msg.name);
@@ -194,6 +194,9 @@ export class WebviewManager {
                 break;
             case 'setActive':
                 await this.handleSetActive(msg.name);
+                break;
+            case 'setMonthlyPrice':
+                await this.handleSetMonthlyPrice(msg.name, msg.monthlyPrice);
                 break;
             case 'requestKeyList':
                 // 前端加载完成后主动请求一次 Key 列表（替代服务端预渲染，单一渲染路径）
@@ -206,6 +209,9 @@ export class WebviewManager {
             case 'refreshAll':
                 // T16: 用户点击"刷新所有" → 并发查询所有 Key → 聚合统计推回前端
                 await this.handleRefreshAll();
+                break;
+            case 'requestDashboardOverview':
+                await this.handleDashboardOverview();
                 break;
             case 'requestPrediction':
                 // T15-UI: 前端渲染 dashboard 后请求预测 → 线性外推 ETA
@@ -222,8 +228,8 @@ export class WebviewManager {
     }
 
     /** 添加 Key：委托 KeyManager.addKey（含格式校验 + 唯一性校验） */
-    private async handleAddKey(name: string, key: string): Promise<void> {
-        const result = await this.deps.keyManager.addKey(name, key);
+    private async handleAddKey(name: string, key: string, monthlyPrice?: number): Promise<void> {
+        const result = await this.deps.keyManager.addKey(name, key, monthlyPrice);
         if (!result.ok) {
             this.post({ command: 'toast', type: 'error', text: result.error ?? '添加失败' });
             return;
@@ -243,6 +249,16 @@ export class WebviewManager {
         await this.deps.keyManager.setActive(name);
         this.sendKeyList();
         vscode.commands.executeCommand('zhipu.refreshUsage');
+    }
+
+    private async handleSetMonthlyPrice(name: string, monthlyPrice?: number): Promise<void> {
+        const result = await this.deps.keyManager.setMonthlyPrice(name, monthlyPrice);
+        if (!result.ok) {
+            this.post({ command: 'toast', type: 'error', text: result.error ?? '月费更新失败' });
+            return;
+        }
+        this.sendKeyList();
+        this.post({ command: 'toast', type: 'success', text: '本地月费已更新' });
     }
 
     /**
@@ -274,14 +290,11 @@ export class WebviewManager {
             keys.map(k => ({ name: k.name, apiKey: k.key }))
         );
         let online = 0, offline = 0, green = 0, yellow = 0, red = 0;
-        let totalUsed = 0, totalLimit = 0;
         let hottestName: string | undefined;
         let hottestPct = -1;
         for (const [name, data] of results) {
             if (!data) { offline++; continue; }
             online++;
-            totalUsed += data.tokenUsed;
-            totalLimit += data.tokenTotal;
             const pct = data.tokenPercentage;
             if (pct >= 85) { red++; } else if (pct >= 60) { yellow++; } else { green++; }
             if (pct > hottestPct) { hottestPct = pct; hottestName = name; }
@@ -291,9 +304,39 @@ export class WebviewManager {
             stats: {
                 onlineCount: online, offlineCount: offline,
                 greenCount: green, yellowCount: yellow, redCount: red,
-                totalUsed, totalLimit,
                 hottestName, hottestPct: hottestPct >= 0 ? hottestPct : undefined
             }
+        });
+    }
+
+    /**
+     * 专业控制台首页：受限并发刷新全部 Key，再一次性推送安全的原始数据与本地分析。
+     * 历史只读最近 24h，用于速率/新周期识别；单个历史文件异常不影响其他账户。
+     */
+    private async handleDashboardOverview(): Promise<void> {
+        const keys = this.deps.configManager.getApiKeys();
+        if (keys.length === 0) {
+            this.post({
+                command: 'dashboardOverviewResult',
+                overview: {
+                    generatedAt: new Date().toLocaleString('zh-CN'), accounts: [], onlineCount: 0,
+                    offlineCount: 0, attentionCount: 0, groups: []
+                }
+            });
+            return;
+        }
+        const results = await this.deps.usageService.fetchMulti(
+            keys.map(key => ({ name: key.name, apiKey: key.key })),
+            3
+        );
+        const now = Date.now();
+        const histories = new Map<string, UsageSnapshot[]>();
+        await Promise.all(keys.map(async key => {
+            histories.set(key.name, await this.deps.historyStore.read(key.name, { from: now - 24 * 3600_000, to: now }));
+        }));
+        this.post({
+            command: 'dashboardOverviewResult',
+            overview: buildDashboardOverview(keys, results, histories, this.deps.configManager.getActiveKeyName(), now)
         });
     }
 
@@ -310,9 +353,9 @@ export class WebviewManager {
     }
 
     /** T19: 历史趋势数据。 */
-    private async handleHistory(key: string, range: '24h' | '7d'): Promise<void> {
+    private async handleHistory(key: string, range: '1h' | '24h' | '7d' | '30d'): Promise<void> {
         const now = Date.now();
-        const hours = range === '24h' ? 24 : 168;
+        const hours = range === '1h' ? 1 : range === '24h' ? 24 : range === '7d' ? 168 : 720;
         const points = await this.deps.historyStore.read(key, { from: now - hours * 3600000, to: now });
         this.post({ command: 'historyResult', name: key, points });
     }

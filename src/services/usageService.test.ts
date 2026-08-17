@@ -353,6 +353,22 @@ describe('UsageService.fetchAndRecord 错误处理', () => {
 // ────────────────────────────────────────────────────────────────────
 
 describe('UsageService.fetchMulti 并发聚合', () => {
+    it('最多同时请求 3 个 Key，仍保留输入顺序', async () => {
+        let running = 0;
+        let maximum = 0;
+        const fetcher = vi.fn(async () => {
+            running++;
+            maximum = Math.max(maximum, running);
+            await new Promise<void>(resolve => setTimeout(resolve, 5));
+            running--;
+            return makeUsageData();
+        });
+        const { service } = makeService({ fetcher });
+        const map = await service.fetchMulti(Array.from({ length: 7 }, (_, i) => ({ name: `k${i}`, apiKey: `key${i}` })));
+        expect(maximum).toBeLessThanOrEqual(3);
+        expect(Array.from(map.keys())).toEqual(['k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6']);
+    });
+
     it('多 Key 并发返回聚合 Map，顺序与入参一致', async () => {
         const fetcher = vi.fn(async (apiKey: string) => {
             // 按 apiKey 区分返回值

@@ -1,0 +1,65 @@
+/*
+ * Tailwind v4 入口（编译期由 build:css 生成 out/ui/tw.css，htmlTemplateBuilder 内联进 Webview）
+ *
+ * shadcn 设计 token → VS Code 主题变量映射：
+ *   - Webview 环境自动注入 --vscode-* 变量，浅色/深色/高对比主题随主题切换，
+ *     无需 .dark 分支
+ *   - 颜色以 oklab/透明度修饰（bg-primary/90 等）时 Tailwind v4 会用
+ *     color-mix 处理 var() 引用，运行时兼容
+ *
+ * 注意：此文件只放 token 与极少量基础层；组件视觉全部写在 TS 模板字符串的
+ * 工具类里（content 由下方 @source 声明扫描提取）。
+ */
+@import "tailwindcss";
+
+/* 工具类来源：仅 src 下的 TS 模板字符串（显式声明，避免自动探测把 out/ 编译产物扫进去） */
+@source "../**/*.ts";
+
+@theme inline {
+    /* 基础面 */
+    --color-background: var(--vscode-editor-background);
+    --color-foreground: var(--vscode-foreground);
+    /* 卡片面（VS Code 无独立 card 变量，用前景 3% 混合，与旧 --card-bg 一致） */
+    --color-card: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
+    --color-card-foreground: var(--vscode-foreground);
+    /* 边框 */
+    --color-border: var(--vscode-panel-border, color-mix(in srgb, var(--vscode-foreground) 12%, transparent));
+    --color-input: var(--vscode-input-border, var(--color-border));
+    --color-ring: var(--vscode-focusBorder, #007acc);
+    /* 弱化面/文字 */
+    --color-muted: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+    --color-muted-foreground: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
+    /* 主色（按钮体系） */
+    --color-primary: var(--vscode-button-background, #007acc);
+    --color-primary-foreground: var(--vscode-button-foreground, #ffffff);
+    --color-secondary: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
+    --color-secondary-foreground: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+    --color-accent: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 8%, transparent));
+    --color-accent-foreground: var(--vscode-foreground);
+    /* 语义色（Alert/Toast/危险操作） */
+    --color-destructive: var(--vscode-charts-red, #f85149);
+    --color-success: var(--vscode-charts-green, #2ea043);
+    --color-warning: var(--vscode-charts-yellow, #dbab09);
+    /* 图表色板（Chart canvas 不能用 var，但 HTML 元素可用） */
+    --color-chart-blue: var(--vscode-charts-blue, #3794ff);
+    --color-chart-green: var(--vscode-charts-green, #2ea043);
+    --color-chart-yellow: var(--vscode-charts-yellow, #dbab09);
+    --color-chart-orange: var(--vscode-charts-orange, #d18616);
+    --color-chart-red: var(--vscode-charts-red, #f85149);
+    --color-chart-purple: var(--vscode-charts-purple, #b180d7);
+    /* 圆角（shadcn 默认 0.5rem，紧凑面板降为 6px/4px） */
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    /* 字体 */
+    --font-sans: var(--vscode-font-family, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif);
+}
+
+/* 极薄基础层：body 底色/字号对齐 VS Code（其余交给工具类） */
+@layer base {
+    body {
+        background-color: var(--color-background);
+        color: var(--color-foreground);
+        font-family: var(--font-sans);
+        font-size: var(--vscode-font-size, 13px);
+    }
+}

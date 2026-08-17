@@ -124,10 +124,10 @@ describe('HistoryStore getAllKeysWithHistory', () => {
 });
 
 describe('HistoryStore prune', () => {
-    it('prune 删除早于 7 天的点', async () => {
+    it('prune 删除早于 90 天的点', async () => {
         const store = new HistoryStore({ baseDir: '/fake', fsImpl: createMemoryFs() });
         const now = Date.now();
-        const old = now - 8 * 24 * 3600_000; // 8 天前，超出保留期
+        const old = now - 91 * 24 * 3600_000; // 91 天前，超出保留期
         const recent = now - 3600_000;
         await store.append('k1', makeSnapshot(old));
         await store.append('k1', makeSnapshot(recent));
@@ -135,6 +135,19 @@ describe('HistoryStore prune', () => {
         const points = await store.read('k1', { from: 0, to: now + 1 });
         expect(points).toHaveLength(1);
         expect(points[0].ts).toBe(recent);
+    });
+
+    it('prune 将 8-30 天的数据压缩为 6 小时桶，保留桶内最后一点', async () => {
+        const fs = createMemoryFs();
+        const store = new HistoryStore({ baseDir: '/fake', fsImpl: fs });
+        const now = Date.now();
+        const base = Math.floor((now - 10 * 24 * 3600_000) / (6 * 3600_000)) * (6 * 3600_000);
+        await store.append('k1', makeSnapshot(base, 10));
+        await store.append('k1', makeSnapshot(base + 2 * 3600_000, 20));
+        await store.prune();
+        const points = await store.read('k1', { from: base - 1, to: now + 1 });
+        expect(points).toHaveLength(1);
+        expect(points[0].pct5h).toBe(20);
     });
 });
 
@@ -286,20 +299,25 @@ describe('HistoryStore T7：新字段序列读取（向后兼容）', () => {
         expect(points[3].mcpUsed).toBe(80);
     });
 
-    it('新格式行缺核心字段仍跳过（4 核心校验不变）', async () => {
+    it('新格式行缺 ts/pct5h 硬核心仍跳过；缺 used5h/total5h 可读（积分制可选）', async () => {
         const fs = createMemoryFs();
         const store = new HistoryStore({ baseDir: '/fake', fsImpl: fs });
         const now = Date.now();
         await seed(fs, 'partial', [
-            // 缺 total5h，即使有 callCount 也必须跳过（4 核心是硬约束）
-            JSON.stringify({ ts: now - 3600_000, pct5h: 10, used5h: 1_000_000, callCount: 5 }),
-            // 合法新格式
-            JSON.stringify({ ts: now, pct5h: 20, used5h: 2_000_000, total5h: 40_000_000, callCount: 10 }),
+            // 缺 pct5h：硬核心缺失，即使有 callCount 也必须跳过
+            JSON.stringify({ ts: now - 7200_000, used5h: 1_000_000, callCount: 5 }),
+            // 2026-08 积分制：API 仅返回百分比、套餐未知时无绝对值 → 无 used5h/total5h 的行合法
+            JSON.stringify({ ts: now - 3600_000, pct5h: 10, callCount: 7 }),
+            // 合法新格式（全字段）
+            JSON.stringify({ ts: now, pct5h: 20, used5h: 5_600, total5h: 28_000, callCount: 10 }),
         ]);
         const points = await store.read('partial', { from: 0, to: now + 1 });
-        expect(points).toHaveLength(1);
-        expect(points[0].ts).toBe(now);
-        expect(points[0].callCount).toBe(10);
+        expect(points).toHaveLength(2);
+        expect(points[0].ts).toBe(now - 3600_000);
+        expect(points[0].pct5h).toBe(10);
+        expect(points[0].used5h).toBeUndefined();
+        expect(points[1].ts).toBe(now);
+        expect(points[1].callCount).toBe(10);
     });
 
     it('降采样（>24h 范围）保留 T3 扩展字段：每桶最后一点的扩展字段不丢', async () => {

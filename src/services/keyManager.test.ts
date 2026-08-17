@@ -87,6 +87,22 @@ describe('KeyManager.addKey', () => {
         await km.addKey('second', 'c.d');
         expect(configManager.setActiveKeyName).not.toHaveBeenCalled();
     });
+
+    it('允许保存可选的本地月费覆盖值', async () => {
+        const { km, configManager } = makeKeyManager();
+        await km.addKey('first', 'abcd1234.xxxx5678', 299);
+        expect(configManager.setApiKeys).toHaveBeenCalledWith([
+            { name: 'first', key: 'abcd1234.xxxx5678', monthlyPrice: 299 }
+        ]);
+    });
+});
+
+describe('KeyManager.setMonthlyPrice', () => {
+    it('更新指定账户的本地月费', async () => {
+        const { km, configManager } = makeKeyManager([{ name: 'first', key: 'a.b' }]);
+        await expect(km.setMonthlyPrice('first', 99)).resolves.toEqual({ ok: true });
+        expect(configManager.setApiKeys).toHaveBeenCalledWith([{ name: 'first', key: 'a.b', monthlyPrice: 99 }]);
+    });
 });
 
 describe('KeyManager.maskKey', () => {

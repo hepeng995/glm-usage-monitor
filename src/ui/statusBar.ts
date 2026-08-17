@@ -89,7 +89,8 @@ export class StatusBarManager {
             `| 项目 | 内容 |`,
             `|:--|--:|`,
             `| $(credit-card) 月订阅费 | ¥${plan.priceMonthly} |`,
-            `| $(pulse) 用量倍数 | ${plan.multiplier}× Lite |`,
+            `| $(zap) 5小时积分 | ${formatTokensFull(plan.creditsPer5h)} |`,
+            `| $(pulse) 每周积分 | ${formatTokensFull(plan.creditsPerWeek)} |`,
             `| $(package) MCP 月配额 | ${formatTokensFull(plan.mcpMonthlyQuota)} 次 |`,
             `| $(mention) 支持模型 | ${PLAN_COMMON.models.join(' / ')} |`,
             '',
@@ -101,8 +102,9 @@ export class StatusBarManager {
     }
 
     /**
-     * 5小时 Token 配额区块
-     * quotaAvailable 为 false 时不展示不可靠的百分比，仅提示刷新
+     * 5小时积分配额区块
+     * quotaAvailable 为 false 时不展示不可靠的百分比，仅提示刷新。
+     * 积分绝对值由套餐知识库推导（2026-08 起 API 仅返回百分比），未知套餐只显示百分比。
      */
     private buildQuotaSection(data: UsageData): string[] {
         if (!data.quotaAvailable) {
@@ -115,15 +117,17 @@ export class StatusBarManager {
         const pct = Math.round(data.tokenPercentage);
         const icon = this.getDetailedEmoji(pct);
         const resetText = formatCountdown(this.remainingMs(data.nextResetTime));
-        return [
-            `${icon} **5小时 Token 配额**`,
+        const lines = [
+            `${icon} **5小时配额（积分）**`,
             '',
             `\`${this.makeProgressBar(pct)}\` **${pct}%**`,
-            '',
-            `已用 **${formatTokensFull(data.tokenUsed)}** / 总量 **${formatTokensFull(data.tokenTotal)}**`,
-            '',
-            `$(clock) 重置倒计时: **${resetText}**`
+            ''
         ];
+        if (data.tokenUsed !== undefined && data.tokenTotal !== undefined) {
+            lines.push(`已用 **${formatTokensFull(data.tokenUsed)}** / 额度 **${formatTokensFull(data.tokenTotal)}** 积分`, '');
+        }
+        lines.push(`$(clock) 重置倒计时: **${resetText}**`);
+        return lines;
     }
 
     /**
@@ -134,16 +138,20 @@ export class StatusBarManager {
         const wp = Math.round(data.weeklyPercentage);
         const icon = this.getDetailedEmoji(wp);
         const resetText = formatCountdown(this.remainingMs(data.weeklyNextResetTime));
-        return [
+        const lines = [
             '',
             '---',
             '',
-            `${icon} **📅 周限额**`,
+            `${icon} **📅 周限额（积分）**`,
             '',
             `\`${this.makeProgressBar(wp)}\` **${wp}%**`,
-            '',
-            `$(clock) 周重置倒计时: **${resetText}**`
+            ''
         ];
+        if (data.weeklyUsed !== undefined && data.weeklyTotal !== undefined) {
+            lines.push(`已用 **${formatTokensFull(data.weeklyUsed)}** / 额度 **${formatTokensFull(data.weeklyTotal)}** 积分`, '');
+        }
+        lines.push(`$(clock) 周重置倒计时: **${resetText}**`);
+        return lines;
     }
 
     /**
@@ -241,17 +249,23 @@ export class StatusBarManager {
     /**
      * 更新状态栏显示
      *
-     * 文本格式：`$(cloud) [name] GLM: 45% W:30% M:20% ⚠️25m | 18M/40M`
+     * 文本格式：`$(cloud) [name] GLM: 45% W:30% M:20% ⚠️25m | 280/28,000积分`
      * - 周限额 tag（W:xx%）与 MCP tag（M:xx%）独立通道，仅在对应字段存在时拼接
+     * - 尾部积分 used/total：套餐知识库推导值；未知套餐（无法推导）时省略整段，
+     *   不再以 40M Token 兜底编造（2026-08 积分制修正）
      * - 倒计时 ⚠️Nm：当任一限额 nextResetTime 距当前 < 30 分钟时追加（提前预警）
      * - 背景色由 getStatusLevel(maxPct) 决定；maxPct 仅取 max(5h, weekly)，**不含 MCP**
      *   （MCP 是次数语义，月度配额百分比通常低且稳定，混入会被 5h 主导而误导）
      */
     update(data: UsageData, keyName?: string): void {
         const pct = Math.round(data.tokenPercentage);
-        const used = formatTokens(data.tokenUsed);
-        const total = formatTokens(data.tokenTotal);
         const nameTag = keyName ? `[${keyName}] ` : '';
+
+        // 积分 used/total 后缀：仅在绝对值可推导时拼接
+        let creditTag = '';
+        if (data.tokenUsed !== undefined && data.tokenTotal !== undefined) {
+            creditTag = ` | ${formatTokens(data.tokenUsed)}/${formatTokens(data.tokenTotal)}分`;
+        }
 
         // 周限额 tag（仿 weekly tag 模式，MCP 独立通道）
         let weeklyTag = '';
@@ -273,7 +287,7 @@ export class StatusBarManager {
             countdownTag = ` ⚠️${minutes}m`;
         }
 
-        this.statusBarItem.text = `$(cloud) ${nameTag}GLM: ${pct}%${weeklyTag}${mcpTag}${countdownTag} | ${used}/${total}`;
+        this.statusBarItem.text = `$(cloud) ${nameTag}GLM: ${pct}%${weeklyTag}${mcpTag}${countdownTag}${creditTag}`;
         this.statusBarItem.tooltip = this.buildTooltip(data);
 
         // 根据用量百分比设置颜色（取5h和周限额中较高的，复用 shared 的 getStatusLevel）
